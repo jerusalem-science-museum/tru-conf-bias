@@ -1,6 +1,6 @@
 <mxfile host="Electron">
   <diagram name="Page-1" id="kqMT1XWYVc2jJLof4R9-">
-    <mxGraphModel dx="1776" dy="1138" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+    <mxGraphModel dx="3059" dy="1367" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -156,6 +156,9 @@
         </mxCell>
         <mxCell id="ZVSaVjtIWY3cXPeVcYjn-75" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Legend&lt;/h1&gt;&lt;p&gt;&lt;font&gt;&lt;font style=&quot;background-color: rgb(213, 232, 212); color: rgb(0, 0, 0);&quot;&gt;&lt;font&gt;green&lt;/font&gt; &lt;/font&gt;&lt;font style=&quot;color: rgb(0, 0, 0);&quot;&gt;- will use for sure&lt;/font&gt;&lt;/font&gt;&lt;/p&gt;&lt;p&gt;&lt;font style=&quot;background-color: rgb(218, 232, 252);&quot;&gt;blue &lt;/font&gt;- compute unit&lt;/p&gt;&lt;p&gt;&lt;font style=&quot;color: rgb(0, 0, 0); background-color: rgb(255, 242, 204);&quot;&gt;ylw &lt;/font&gt;- not sure yet&lt;/p&gt;" vertex="1">
           <mxGeometry height="120" width="180" x="60" y="390" as="geometry" />
+        </mxCell>
+        <mxCell id="H41YT3Dk4E3A38KcNaMX-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="electromagnets:&lt;div&gt;https://he.aliexpress.com/item/1005005752932394.html?spm=a2g0o.productlist.main.4.7e58a3R2a3R2oi&amp;amp;aem_p4p_detail=2026120223350310555688368458900000160617&amp;amp;algo_pvid=3a908750-d36c-4bce-ae89-680d9474e576&amp;amp;algo_exp_id=3a908750-d36c-4bce-ae89-680d9474e576-3&amp;amp;pdp_ext_f=%7B%22order%22%3A%22508%22%2C%22eval%22%3A%221%22%2C%22fromPage%22%3A%22search%22%7D&amp;amp;pdp_npi=6%40dis%21ILS%2145.12%2115.60%21%21%2189.71%2131.02%21%4021413b0b17962833035891459e0e83%2112000034304539833%21sea%21IL%210%21ABX%211%210%21n_tag%3A-29910%3Bd%3A878df078%3Bm03_new_user%3A-29895%3BpisId%3A5000000218070116&amp;amp;curPageLogUid=j0HVcb9qv81p&amp;amp;utparam-url=scene%3Asearch%7Cquery_from%3A%7Cx_object_id%3A1005005752932394%7C_p_origin_prod%3A&amp;amp;search_p4p_id=2026120223350310555688368458900000160617_1&lt;/div&gt;" vertex="1">
+          <mxGeometry height="60" width="120" x="425" y="1100" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
