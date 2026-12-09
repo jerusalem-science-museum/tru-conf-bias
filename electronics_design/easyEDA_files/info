@@ -1,0 +1,231 @@
+{
+  "uuid": "f5f18a7eca3aad62a277681f6f2807aa",
+  "path": "Offline/conf-bias",
+  "name": "conf-bias",
+  "content": "",
+  "created_at": "2026-12-09 13:56:16",
+  "updated_at": "2026-12-09 16:09:04",
+  "stick": "",
+  "documents": [
+    {
+      "uuid": "05c535f7d18f15fc7bee40a6fc2efc60",
+      "title": "main",
+      "description": "",
+      "docType": "1",
+      "master": "",
+      "thumb": "/images/thumb-default.png",
+      "components": {
+        "e0d4277b36e34680adb75b4118680758": 1,
+        "c24a185bb1754edab8cb66c5e0271da8": 3,
+        "bb009484ef804a24ac5d18c54b249586": 6,
+        "e33cc1be9d5e4d929dda60b4eb023d72": 3,
+        "eb49ee9493fb435899b71e9cd9805d5b": 3,
+        "69b555bf06634da69d43444acabd3d6a": 3,
+        "5cbe824183374fac8e4c1ae848199ce3": 3,
+        "b0248eb51e084227889f2cb84eab79c4": 3
+      },
+      "BOM": [
+        [
+          "Value",
+          "Quantity",
+          "Package",
+          "Components",
+          "CustomPara"
+        ],
+        [
+          "somting",
+          3,
+          "SOD-123_L2.8-W1.8-LS3.7-RD",
+          "D1,D2,D3",
+          {
+            "Manufacturer Part": "1N4007W",
+            "Manufacturer": "BLUE ROCKET",
+            "Supplier": "LCSC",
+            "Supplier Part": "C328592"
+          }
+        ],
+        [
+          "LED-0603_R",
+          3,
+          "LED0603_RED",
+          "LED1,LED2,LED3",
+          {
+            "Manufacturer Part": "19-217/R6C-AL1M2VY/3T",
+            "Manufacturer": "EVERLIGHT(台湾亿光)",
+            "Supplier": "LCSC",
+            "Supplier Part": "C72044"
+          }
+        ],
+        [
+          "BTN0",
+          1,
+          "R0603",
+          "R1",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "BTN1",
+          1,
+          "R0603",
+          "R2",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "BTN2",
+          1,
+          "R0603",
+          "R3",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "BTN3",
+          1,
+          "R0603",
+          "R4",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "BTN4",
+          1,
+          "R0603",
+          "R5",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "RST_GAME",
+          1,
+          "R0603",
+          "R6",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "1k",
+          3,
+          "R0603",
+          "R7,R8,R9",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "RFID-RC522",
+          3,
+          "RFID-RC522",
+          "READER1,READER2,READER3",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "EM1",
+          1,
+          "ELECTROMAGNET_4PCS",
+          "U1",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "mosfet",
+          3,
+          "MOSFET",
+          "U2,U4,U6",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "ArduinoNano",
+          1,
+          "ARDUINO NANO VINCENT",
+          "U3",
+          {
+            "Manufacturer Part": "ArduinoNano",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "EM2",
+          1,
+          "ELECTROMAGNET_4PCS",
+          "U5",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ],
+        [
+          "EM3",
+          1,
+          "ELECTROMAGNET_4PCS",
+          "U7",
+          {
+            "Manufacturer Part": "",
+            "Manufacturer": "",
+            "Supplier": "",
+            "Supplier Part": ""
+          }
+        ]
+      ],
+      "updateTime": 1796825344,
+      "createTime": 1796817376,
+      "histories": [],
+      "created_at": "2026-12-09 13:56:16",
+      "updated_at": "2026-12-09 16:09:04"
+    }
+  ],
+  "sort": [
+    "05c535f7d18f15fc7bee40a6fc2efc60",
+    "f5b695daa3afb2cc70199271fcaf137c"
+  ],
+  "title": "conf-bias",
+  "foldername": "conf-bias",
+  "schfilename": "conf-bias.json",
+  "schfilemtime": 1796825344619
+}
