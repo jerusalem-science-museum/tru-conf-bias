@@ -1,0 +1,10 @@
+logging:
+  level: DEBUG # Options: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  output: BOTH # Options: STDOUT, FILE, BOTH
+  logfile: conf_bias.log
+  overwrite: true
+
+arduino:
+  portwin: "COM0"
+  portlinux:  "/dev/pts/3" # "/dev/ttyUSB0" ] # try the virtual connection first, then the real one.
+  baudrate: 115200

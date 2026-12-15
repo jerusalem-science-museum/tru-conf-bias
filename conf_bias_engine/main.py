@@ -1,0 +1,18 @@
+import serial
+
+from conf_bias_engine.arduino import ArduinoCommunicator
+from conf_bias_engine.experiment import ConfBiasExperiment
+from conf_bias_engine.utils.config import get_arduino_config
+
+class Main:
+    def __init__(self):
+        ard_config = get_arduino_config()
+        self.arduino = ArduinoCommunicator(ser=serial.Serial(ard_config.port, ard_config.baudrate))
+        self.experiment = ConfBiasExperiment(arduino=self.arduino)
+    
+    def run(self):
+        self.arduino.read_loop() 
+    
+if __name__ == "__main__":
+    m = Main()
+    m.run()
