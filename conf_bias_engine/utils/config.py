@@ -3,8 +3,6 @@ import yaml
 from dataclasses import dataclass
 from pathlib import Path
 
-from conf_bias_engine.utils.logging import LOGGER
-
 CONFIG_FILE_PATH = "config.yaml"  # TODO: is it ok to not have full path here? should this even be here as constant?
 
 
@@ -37,7 +35,5 @@ def get_arduino_config() -> ArduinoConfig:
     ard_config = get_config()["arduino"]
     port = ard_config.get("portwin" if platform.system() == "Windows" else "portlinux")
     baudrate = ard_config.get("baudrate")
-
-    LOGGER.info("Using port %s in baudrate %d for arduino serial connection", port, baudrate)
 
     return ArduinoConfig(port=port, baudrate=baudrate)
