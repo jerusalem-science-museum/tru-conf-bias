@@ -1,5 +1,3 @@
-import asyncio
-
 import serial
 
 from conf_bias_engine.arduino import ArduinoCommunicator
