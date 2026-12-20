@@ -1,2 +1,4 @@
 *.bkp
 .venv
+__pycache__/
+.vscode/

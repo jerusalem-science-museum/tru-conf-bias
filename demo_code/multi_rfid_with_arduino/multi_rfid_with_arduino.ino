@@ -3,8 +3,8 @@
 
 //Constants
 const byte NUMBER_OF_READERS = 2;
-const byte CS_PINS[] = {9,10};
-const byte RESET_PIN = 7;
+const byte CS_PINS[] = {10, 9};
+const byte RESET_PIN = 4;
 
 //Variables
 MFRC522 mfrc522[NUMBER_OF_READERS];

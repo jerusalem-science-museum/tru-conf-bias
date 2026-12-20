@@ -9,14 +9,14 @@ Each slot accepts any compatible tag, one tile at a time. The sketch uses the ta
 1. Open [rfid_tile_holders.ino](rfid_tile_holders.ino) in the Arduino IDE. The sketch uses the built-in `SPI` library and the `MFRC522` library by GithubCommunity. The development setup used MFRC522 1.4.12.
 2. Select **Arduino Nano** under **Arduino AVR Boards**, choose **ATmega328P**, and select the board's port.
 3. Check the pin assignments below. Support the tiles and keep the drop path clear during testing. Uploading, resetting, or losing power can release a tile.
-4. Upload the sketch and open Serial Monitor at **115200 baud**. Both outputs start off. The sketch prints the pin assignments and firmware version for each reader, then begins scanning automatically.
+4. Upload the sketch and open Serial Monitor at **115200 baud**. Both magnets start off. The sketch prints the pin assignments and firmware version for each reader, then begins scanning automatically.
 
 | Slot | Reader chip select (SDA/SS) | Magnet control (MOSFET PWM input) | Release command |
 | --- | --- | --- | --- |
-| 0 | D9 | M0 on D4 | `1` |
-| 1 | D10 | M1 on D3 | `2` |
+| 0 | D10 | M0 on D7 | `1` |
+| 1 | D9 | M1 on D6 | `2` |
 
-Both readers share MOSI (D11), MISO (D12), SCK (D13), and reset (D7). The Nano selects one reader at a time using its chip-select pin.
+Both readers share MOSI (D11), MISO (D12), SCK (D13), and reset (D4). Both chip-select pins start HIGH. The Nano pulls one LOW to select that reader for an SPI transfer.
 
 The Nano drives each MOSFET module with a digital HIGH for on and LOW for off. The dedicated 12 V supply powers the magnets through the modules. The Nano and modules share ground. Each coil has a flyback diode across it, with the striped end toward the positive terminal.
 
@@ -26,15 +26,15 @@ Edit these constants near the top of the sketch and upload again. Both slots use
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `CS_PINS` | `{9, 10}` | Reader chip-select pins for slots 0 and 1, in order. |
-| `MAGNET_PINS` | `{4, 3}` | Magnet control pins for slots 0 and 1, in order. |
-| `RESET_PIN` | `7` | Shared RFID reader reset pin. |
+| `CS_PINS` | `{10, 9}` | Reader chip-select pins for slots 0 and 1, in order. |
+| `EM_PINS` | `{7, 6}` | Magnet control pins for slots 0 and 1, in order. |
+| `RESET_PIN` | `4` | Shared RFID reader reset pin. |
 | `ACTIVATION_DELAY_MS` | `250` | Minimum time from first detection to a confirming read of the same UID before switching on. |
 | `TAG_LOSS_MS` | `2000` | Time without a successful UID read before the slot returns to `EMPTY`. Also determines when the same tile can trigger again after release. |
-| `MAX_HOLD_MS` | `45000UL` | Maximum hold time of 45 seconds, measured from when the magnet switches on. Further reads do not restart it. |
+| `MAX_HOLD_MS` | `15000UL` | Maximum hold time of 15 seconds, measured from when the magnet switches on. Further reads do not restart it. |
 | `POLL_MS` | `75` | Minimum interval between the starts of consecutive scans on the same reader. |
 
-**If the wrong magnet activates**, swap the entries in just one array. For example, changing `MAGNET_PINS` to `{3, 4}` pairs reader D9 with magnet D3 and reader D10 with magnet D4. Swapping both arrays only changes the slot numbers.
+**If the wrong magnet activates**, swap the entries in just one array. For example, changing `EM_PINS` to `{6, 7}` pairs reader D10 with magnet D6 and reader D9 with magnet D7. Swapping both arrays only changes the slot numbers.
 
 ## How a slot works
 
@@ -42,7 +42,7 @@ Edit these constants near the top of the sketch and upload again. Both slots use
 | --- | --- | --- |
 | `EMPTY` | Off | The first successful UID read starts the activation delay and moves the slot to `WAITING`. |
 | `WAITING` | Off | A successful read of the same UID at least 250 ms after detection switches the magnet on and starts `HOLDING`. A single brief scan cannot activate it. |
-| `HOLDING` | On | The magnet stays on through brief missed reads. A 45-second timeout or serial release switches it off and enters `RELEASING`. Two seconds without a successful read switch it off and go directly to `EMPTY`. |
+| `HOLDING` | On | The magnet stays on through brief missed reads. A 15-second timeout or serial release switches it off and enters `RELEASING`. Two seconds without a successful read switch it off and go directly to `EMPTY`. |
 | `RELEASING` | Off | The same UID cannot reactivate the magnet while the tile falls past the reader. After two seconds without a successful read, the slot returns to `EMPTY`. |
 
 Two rules apply across phases.
@@ -80,10 +80,10 @@ A release during `WAITING` cancels activation and enters `RELEASING`. Releasing 
 This example shows a tile held until timeout and then dropped out of range.
 
 ```text
-[Reader 0 D9 / M0 D4] Detected UID 83 164 32 219
-[Reader 0 D9 / M0 D4] ON, holding
-[Reader 0 D9 / M0 D4] Hold timeout, OFF
-[Reader 0 D9 / M0 D4] Tag lost, OFF, ready
+[Reader 0 D10 / M0 D7] Detected UID 83 164 32 219
+[Reader 0 D10 / M0 D7] ON, holding
+[Reader 0 D10 / M0 D7] Hold timeout, OFF
+[Reader 0 D10 / M0 D7] Tag lost, OFF, ready
 ```
 
 ## Bench checks
@@ -91,4 +91,4 @@ This example shows a tile held until timeout and then dropped out of range.
 - Present a tile at each slot separately and confirm the correct magnet activates. With both slots holding, send `1` and verify M1 stays on.
 - Send `0` while keeping a tile in range. Check that it stays released. Move it out of range until the ready message appears, then present it again.
 - Interrupt RFID communication briefly during a hold, then for longer than two seconds. Only the longer interruption should release the tile.
-- Check the configured timeout with a supported tile. The 45-second setting controls the software. The magnets' thermal rating for repeated holds still needs verification before exhibit use.
+- Check the configured timeout with a supported tile. The 15-second setting controls the software. The magnets' thermal rating for repeated holds still needs verification before exhibit use.

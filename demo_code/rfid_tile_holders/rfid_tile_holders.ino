@@ -6,9 +6,9 @@
 #include <MFRC522.h>
 
 // Entries at the same index form a pair. Swap one array to change the pairing.
-const byte CS_PINS[] = {9, 10};
-const byte MAGNET_PINS[] = {4, 3};
-const byte RESET_PIN = 7;
+const byte CS_PINS[] = {10, 9};
+const byte EM_PINS[] = {7, 6};
+const byte RESET_PIN = 4 ;
 const unsigned long ACTIVATION_DELAY_MS = 250;
 const unsigned long TAG_LOSS_MS = 2000;
 const unsigned long MAX_HOLD_MS = 15000UL;
@@ -36,7 +36,7 @@ void printPair(byte i) {
   Serial.print(F(" / M"));
   Serial.print(i);
   Serial.print(F(" D"));
-  Serial.print(MAGNET_PINS[i]);
+  Serial.print(EM_PINS[i]);
   Serial.print(F("] "));
 }
 
@@ -53,7 +53,7 @@ void printStatus(byte i) {
 // A timeout or operator release stays in effect while that same UID remains.
 // A different UID, or an absence of TAG_LOSS_MS, allows a new activation.
 void releasePair(byte i) {
-  digitalWrite(MAGNET_PINS[i], LOW);
+  digitalWrite(EM_PINS[i], LOW);
   if (stations[i].phase != EMPTY) stations[i].phase = RELEASING;
 }
 
@@ -62,7 +62,7 @@ void checkTimers(byte i) {
   unsigned long now = millis();
   if (st.phase == EMPTY) return;
   if (now - st.lastSeen >= TAG_LOSS_MS) {
-    digitalWrite(MAGNET_PINS[i], LOW);
+    digitalWrite(EM_PINS[i], LOW);
     st.phase = EMPTY;
     printPair(i);
     Serial.println(F("Tag lost, OFF, ready"));
@@ -106,7 +106,7 @@ void observeTag(byte i) {
   if (st.phase == EMPTY || st.size != tag.size ||
       memcmp(st.uid, tag.uidByte, tag.size) != 0) {
     // A replacement tile gets its own confirmation delay and hold timer.
-    digitalWrite(MAGNET_PINS[i], LOW);
+    digitalWrite(EM_PINS[i], LOW);
     st.phase = WAITING;
     st.size = tag.size;
     memcpy(st.uid, tag.uidByte, tag.size);
@@ -122,7 +122,7 @@ void observeTag(byte i) {
   st.lastSeen = now;
   // Activate only on a successful read, never just because a timer elapsed.
   if (st.phase == WAITING && now - st.detectedAt >= ACTIVATION_DELAY_MS) {
-    digitalWrite(MAGNET_PINS[i], HIGH);
+    digitalWrite(EM_PINS[i], HIGH);
     st.activatedAt = millis();
     st.phase = HOLDING;
     printStatus(i);
@@ -151,9 +151,10 @@ void pollReader(byte i) {
 
 void setup() {
   for (byte i = 0; i < 2; ++i) {
-    digitalWrite(MAGNET_PINS[i], LOW);
-    pinMode(MAGNET_PINS[i], OUTPUT);
-    digitalWrite(CS_PINS[i], HIGH);
+    // Set each idle level before enabling its output to avoid a startup pulse.
+    digitalWrite(EM_PINS[i], LOW);   // Active-high magnet driver: LOW keeps the magnet off.
+    pinMode(EM_PINS[i], OUTPUT);
+    digitalWrite(CS_PINS[i], HIGH);  // Active-low chip select: HIGH keeps the reader deselected.
     pinMode(CS_PINS[i], OUTPUT);
   }
   Serial.begin(115200);

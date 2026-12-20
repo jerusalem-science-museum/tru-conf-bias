@@ -11,7 +11,7 @@ MFRC522 readers[2];
 // Bench test only. Send single characters in Serial Monitor at 115200 baud.
 // Use a supported tile: switching off or resetting the Nano releases the magnet.
 // These active-HIGH modules need only digital ON/OFF control, including on D4.
-const byte MAGNET_PINS[] = {4, 3};  // M0, M1. Swap entries to reverse the labels.
+const byte EM_PINS[] = {4, 3};  // M0, M1. Swap entries to reverse the labels.
 const unsigned long PULSE_MS = 1000;  // On time per command, in milliseconds.
 const unsigned long REST_MS = 1000;   // Minimum off time before another pulse.
 static_assert(PULSE_MS > 0, "Pulse duration must be positive");
@@ -23,8 +23,8 @@ unsigned long changedAt[2] = {0, 0};
 
 void initMagnets() {
   for (byte i = 0; i < 2; ++i) {
-    digitalWrite(MAGNET_PINS[i], LOW);
-    pinMode(MAGNET_PINS[i], OUTPUT);
+    digitalWrite(EM_PINS[i], LOW);
+    pinMode(EM_PINS[i], OUTPUT);
   }
 }
 
@@ -33,7 +33,7 @@ void printStatus() {
     Serial.print(F("M"));
     Serial.print(i);
     Serial.print(F(" D"));
-    Serial.print(MAGNET_PINS[i]);
+    Serial.print(EM_PINS[i]);
     if (active[i]) Serial.println(F(" ON"));
     else if (resting[i]) Serial.println(F(" OFF (resting)"));
     else Serial.println(F(" OFF (ready)"));
@@ -42,7 +42,7 @@ void printStatus() {
 
 void stopMagnet(byte i) {
   if (!active[i]) return;
-  digitalWrite(MAGNET_PINS[i], LOW);
+  digitalWrite(EM_PINS[i], LOW);
   changedAt[i] = millis();
   active[i] = false;
   resting[i] = true;
@@ -73,7 +73,7 @@ void pulse(bool useM0, bool useM1) {
   }
   for (byte i = 0; i < 2; ++i) {
     if (i == 0 ? useM0 : useM1) {
-      digitalWrite(MAGNET_PINS[i], HIGH);
+      digitalWrite(EM_PINS[i], HIGH);
       changedAt[i] = millis();
       active[i] = true;
     }
@@ -119,7 +119,7 @@ void printReader(byte i) {
   Serial.print(F(" / M"));
   Serial.print(i);
   Serial.print(F(" D"));
-  Serial.print(MAGNET_PINS[i]);
+  Serial.print(EM_PINS[i]);
   Serial.print(F("] "));
 }
 
