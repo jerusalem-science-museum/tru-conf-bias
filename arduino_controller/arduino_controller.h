@@ -54,8 +54,8 @@ void setup_IO()
   }
 
   // Each button connects its input to ground when pressed (LOW).
-  for (byte pin : BUTTON_PINS)
+  for (byte btn_pin : BUTTON_PINS)
   {
-    pinMode(pin, INPUT_PULLUP);
+    pinMode(btn_pin, INPUT_PULLUP);
   }
 }

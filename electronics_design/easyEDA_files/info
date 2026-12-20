@@ -1,14 +1,14 @@
 {
-  "uuid": "f5f18a7eca3aad62a277681f6f2807aa",
+  "uuid": "b1c3903486b4cf2d8862d5c3dbb62349",
   "path": "Offline/conf-bias",
   "name": "conf-bias",
   "content": "",
-  "created_at": "2026-12-09 13:56:16",
-  "updated_at": "2026-12-09 16:09:04",
+  "created_at": "2026-12-20 14:47:23",
+  "updated_at": "2026-12-20 14:47:23",
   "stick": "",
   "documents": [
     {
-      "uuid": "05c535f7d18f15fc7bee40a6fc2efc60",
+      "uuid": "b4eb81e020d8ec67bbb8966e5907ccee",
       "title": "main",
       "description": "",
       "docType": "1",
@@ -213,19 +213,16 @@
           }
         ]
       ],
-      "updateTime": 1796825344,
-      "createTime": 1796817376,
+      "updateTime": 1797770843,
+      "createTime": 1797770843,
       "histories": [],
-      "created_at": "2026-12-09 13:56:16",
-      "updated_at": "2026-12-09 16:09:04"
+      "created_at": "2026-12-20 14:47:23",
+      "updated_at": "2026-12-20 14:47:23"
     }
   ],
-  "sort": [
-    "05c535f7d18f15fc7bee40a6fc2efc60",
-    "f5b695daa3afb2cc70199271fcaf137c"
-  ],
+  "sort": [],
   "title": "conf-bias",
   "foldername": "conf-bias",
   "schfilename": "conf-bias.json",
-  "schfilemtime": 1796825344619
+  "schfilemtime": 1797770843854
 }
