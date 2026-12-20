@@ -1,5 +1,3 @@
-from threading import Thread
-
 import serial
 
 from conf_bias_engine.arduino import ArduinoCommunicator
@@ -16,14 +14,7 @@ class Main:
         self.experiment = ConfBiasExperiment(arduino=self.arduino)
 
     def run(self) -> None:
-        """Collect serial input in the background and handle it on this thread."""
-        reader = Thread(target=self.arduino.read_loop, name="arduino-reader")
-        reader.start()
-        try:
-            self.arduino.process_lines()
-        finally:
-            self.arduino.stop()
-            reader.join()
+        self.arduino.read_loop()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from queue import Empty, Queue
-from threading import Event
+from threading import Event, Thread
 
 import serial
 
@@ -40,6 +40,16 @@ class ArduinoCommunicator:
         self._check_tile_callback = callback
 
     def read_loop(self) -> None:
+        """Read serial data in the background and handle lines on the calling thread."""
+        reader = Thread(target=self._read_serial_lines, name="arduino-reader")
+        reader.start()
+        try:
+            self._process_lines()
+        finally:
+            self._stop_requested.set()
+            reader.join()
+
+    def _read_serial_lines(self) -> None:
         """Read on the worker thread until stopped or disconnected, then close the port."""
         pending = bytearray()
         try:
@@ -60,7 +70,7 @@ class ArduinoCommunicator:
             self._lines.put(None)  # Wake the consumer after the last queued line.
             self._ser.close()
 
-    def process_lines(self) -> None:
+    def _process_lines(self) -> None:
         """Run on the main thread and handle queued lines in arrival order."""
         while True:
             try:
@@ -75,9 +85,3 @@ class ArduinoCommunicator:
     def _handle_line(self, line: str) -> None:
         """Once the message format is defined, dispatch to the matching callback here."""
         self._logger.debug("Received from Arduino: %s", line)
-
-    def stop(self) -> None:
-        """Ask the reader to exit after its current read."""
-        self._stop_requested.set()
-
-
