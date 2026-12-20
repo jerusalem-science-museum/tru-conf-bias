@@ -1,6 +1,6 @@
 #include "Arduino.h"
 #include <SPI.h>
-#include <MFRC522.h> //https://github.com/miguelbalboa/rfid
+#include "tile_slot.h"
 #pragma once
 
 /*
@@ -29,10 +29,33 @@ const byte NUM_SLOTS = 3;
 // Entries at the same index form a pair:
 const byte MFRC_CS_PINS[NUM_SLOTS] = {10, 9, 8};
 const byte EM_PINS[NUM_SLOTS] = {7, 6, 5};
-const byte MFRC_RESET_PIN = 4 ;
-const byte BUTTON_PINS[] = {A0, A1, A2, A3, A4}; // BTN0 through BTN4, in order.
+const byte MFRC_RESET_PIN = 4;
+const byte NUM_SELECT_BTNS = 5;
+const byte SELECT_BTN_PINS[NUM_SELECT_BTNS] = {A0, A1, A2, A3, A4}; // BTN0 through BTN4, in order.
+const byte RST_BTN_PIN = A5;                                        // Reset button, active-low.
+const byte BTN_PRESSED_LEVEL = LOW;
+const unsigned long BTN_DEBOUNCE_MS = 25;
 
-MFRC522 readers[NUM_SLOTS];
+TileSlot tileSlots[NUM_SLOTS];
+
+struct ButtonState
+{
+  byte lastReading;
+  byte stableLevel;
+  unsigned long lastChangeMs;
+};
+
+ButtonState selectButtonStates[NUM_SELECT_BTNS];
+ButtonState resetButtonState;
+
+/// Enable the pull-up and record the initial level so a button held at startup is ignored until released.
+void setupButton(byte pin, ButtonState &state)
+{
+  pinMode(pin, INPUT_PULLUP);
+  state.lastReading = digitalRead(pin);
+  state.stableLevel = state.lastReading;
+  state.lastChangeMs = millis();
+}
 
 void setup_IO()
 {
@@ -46,16 +69,67 @@ void setup_IO()
     pinMode(MFRC_CS_PINS[i], OUTPUT);
   }
 
-  // initialize the RFID readers:
+  // initialize the tile slots (which init the RFID readers):
   SPI.begin();
   for (byte i = 0; i < NUM_SLOTS; ++i)
   {
-    readers[i].PCD_Init(MFRC_CS_PINS[i], MFRC_RESET_PIN);
+    tileSlots[i].init(i, EM_PINS[i], MFRC_CS_PINS[i], MFRC_RESET_PIN);
   }
 
   // Each button connects its input to ground when pressed (LOW).
-  for (byte btn_pin : BUTTON_PINS)
+  for (byte i = 0; i < NUM_SELECT_BTNS; ++i)
   {
-    pinMode(btn_pin, INPUT_PULLUP);
+    setupButton(SELECT_BTN_PINS[i], selectButtonStates[i]);
   }
+  setupButton(RST_BTN_PIN, resetButtonState);
+}
+
+/// Sample the pin at time now (from millis()). Return true once per debounced press.
+bool buttonWasPressed(byte pin, ButtonState &state, unsigned long now)
+{
+  byte reading = digitalRead(pin);
+  if (reading != state.lastReading)
+  {
+    state.lastReading = reading;
+    state.lastChangeMs = now;
+  }
+
+  if (reading == state.stableLevel || now - state.lastChangeMs < BTN_DEBOUNCE_MS)
+  {
+    return false;
+  }
+
+  state.stableLevel = reading;
+  return reading == BTN_PRESSED_LEVEL;
+}
+
+/// Poll all buttons once and send one serial line per press ("BTN <index>" or "RESET").
+void handleButtonPress()
+{
+  unsigned long now = millis();
+  for (byte i = 0; i < NUM_SELECT_BTNS; ++i)
+  {
+    if (buttonWasPressed(SELECT_BTN_PINS[i], selectButtonStates[i], now))
+    {
+      Serial.print(F("BTN "));
+      Serial.println(i);
+    }
+  }
+  if (buttonWasPressed(RST_BTN_PIN, resetButtonState, now))
+  {
+    Serial.println(F("RESET"));
+    // TODO: Add reset logic here if needed (maybe the PI will handle everything)
+  }
+}
+
+/// Service every slot's deadlines, then give one reader a turn on the shared SPI bus.
+void handleTileDetection()
+{
+  static byte nextSlot = 0;
+  unsigned long now = millis();
+  for (TileSlot &slot : tileSlots)
+    slot.checkTimers(now);
+
+  tileSlots[nextSlot].pollIfDue(now);
+  nextSlot = (nextSlot + 1) % NUM_SLOTS;
 }
