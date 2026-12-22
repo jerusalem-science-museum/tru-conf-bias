@@ -1,10 +1,14 @@
 {
-  "direction": "Arduino to Raspberry Pi",
+  "directions": {
+    "events": "Arduino to Raspberry Pi",
+    "commands": "Raspberry Pi to Arduino"
+  },
   "wire_format": {
     "encoding": "ASCII",
     "separator": " ",
     "line_ending": "\r\n",
-    "description": "Each line starts with the event's wire_name followed by its fields in the listed order. ERROR appends the fields for the selected error_type."
+    "max_command_bytes": 31,
+    "description": "Each line starts with the event or command wire_name followed by its fields in the listed order. ERROR appends the fields for the selected error_type."
   },
   "fields": {
     "slot_index": {
@@ -28,6 +32,19 @@
     "error_type": {
       "type": "string",
       "description": "One of the error_types listed under the ERROR event."
+    },
+    "command_line": {
+      "type": "string",
+      "encoding": "JSON string",
+      "description": "The rejected command without its line ending, enclosed in double quotes. Decode the rest of the line as a single JSON string, preserving spaces and escaped characters."
+    }
+  },
+  "commands": {
+    "release": {
+      "wire_name": "RELEASE",
+      "fields": ["slot_index"],
+      "description": "Cancel a pending activation or switch off the magnet holding a tile in the specified slot.",
+      "example": "RELEASE 1"
     }
   },
   "events": {
@@ -36,6 +53,12 @@
       "fields": ["slot_index", "uid"],
       "description": "Sent once when the slot confirms the tile, energizes the magnet and enters HOLDING.",
       "example": "TILE_DETECTED 1 04A10B7F"
+    },
+    "tile_released": {
+      "wire_name": "TILE_RELEASED",
+      "fields": ["slot_index", "uid"],
+      "description": "Sent once when the released UID has gone unread for the full release interval and the slot returns to EMPTY.",
+      "example": "TILE_RELEASED 1 04A10B7F"
     },
     "button_pressed": {
       "wire_name": "BUTTON_PRESSED",
@@ -62,6 +85,21 @@
           "fields": ["slot_index", "uid"],
           "description": "Slot {slot_index} still detects tile {uid} after the release deadline.",
           "example": "ERROR RELEASE_BLOCKED 1 04A10B7F"
+        },
+        "UNKNOWN_COMMAND": {
+          "fields": ["command_line"],
+          "description": "The Arduino did not recognize the command.",
+          "example": "ERROR UNKNOWN_COMMAND \"EJECT 1\""
+        },
+        "INVALID_ARGUMENT": {
+          "fields": ["command_line"],
+          "description": "The command had invalid arguments.",
+          "example": "ERROR INVALID_ARGUMENT \"RELEASE 5\""
+        },
+        "COMMAND_TOO_LONG": {
+          "fields": [],
+          "description": "The command exceeded max_command_bytes, excluding the line ending. The Arduino discarded it without echoing a truncated command.",
+          "example": "ERROR COMMAND_TOO_LONG"
         }
       }
     }

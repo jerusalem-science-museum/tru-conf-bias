@@ -1,0 +1,44 @@
+#pragma once
+
+#include <Arduino.h>
+#include <MFRC522.h>
+
+/// Each call sends one complete line as defined in serial_protocol.json.
+namespace SerialEvents
+{
+  enum class SlotError : byte { TagLost, ReleaseBlocked };
+  enum class CommandError : byte { UnknownCommand, InvalidArgument, CommandTooLong };
+
+  /// Report a confirmed tile when the slot starts holding it.
+  void tileDetectedEvent(byte slotIndex, const MFRC522::Uid &uid);
+
+  /// Report the released UID when the slot becomes ready again.
+  void tileReleasedEvent(byte slotIndex, const MFRC522::Uid &uid);
+
+  /// Report one debounced press of a selection button.
+  void buttonPressedEvent(byte buttonIndex);
+
+  /// Request an exhibit reset.
+  void resetEvent();
+
+  /// Identify the fault, the affected slot and its tile.
+  void errorEvent(SlotError type, byte slotIndex, const MFRC522::Uid &uid);
+
+  /// Quote the rejected command unless it was too long.
+  void errorEvent(CommandError type, const char *command = "");
+}
+
+namespace SerialCommands
+{
+  enum class CommandType : byte { RELEASE, UNKNOWN };
+
+  /// Read without blocking. Return nullptr for incomplete or rejected commands.
+  /// A complete command remains valid until the next call.
+  const char *readCommand();
+
+  /// Identify the first word of a command without checking its arguments.
+  CommandType getCommandType(const char *command);
+
+  /// Set slotIndex only if the command contains exactly one decimal argument in range.
+  bool getSlotIndex(const char *command, byte &slotIndex, byte numSlots);
+}

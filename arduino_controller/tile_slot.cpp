@@ -1,5 +1,5 @@
 #include "tile_slot.h"
-#include "serial_events.h"
+#include "serial_handler.h"
 
 const unsigned long POLL_MS = 75;
 const unsigned long ACTIVATION_DELAY_MS = 250;
@@ -13,6 +13,24 @@ void TileSlot::init(byte slotIndex, byte magnetPin, byte chipSelectPin, byte res
   this->slotIndex = slotIndex;
   this->magnet = magnetPin;
   this->rfidReader.PCD_Init(chipSelectPin, resetPin);
+}
+
+void TileSlot::releaseTile(unsigned long now)
+{
+  switch (phase)
+  {
+  case Phase::EMPTY:
+  case Phase::RELEASING:
+    return;
+
+  case Phase::WAITING:
+  case Phase::HOLDING:
+    digitalWrite(magnet, LOW);
+    phase = Phase::RELEASING;
+    phaseStartedAt = now;
+    lastSeenAt = now; // Start a full quiet period when release begins.
+    return;
+  }
 }
 
 void TileSlot::checkTimers(unsigned long now)
@@ -31,19 +49,19 @@ void TileSlot::checkTimers(unsigned long now)
       digitalWrite(magnet, LOW);
       phase = Phase::EMPTY;
       phaseStartedAt = now;
-      SerialEvents::slotError(SerialEvents::ErrorType::TagLost, slotIndex, expectedUid);
+      SerialEvents::errorEvent(SerialEvents::SlotError::TagLost, slotIndex, expectedUid);
     }
     else if (now - phaseStartedAt >= MAX_HOLD_MS)
     {
-      digitalWrite(magnet, LOW);
-      phase = Phase::RELEASING;
-      phaseStartedAt = now;
-      lastSeenAt = now; // Start a full quiet period when the magnet switches off.
+      releaseTile(now);
     }
     break;
   case Phase::RELEASING:
     if (now - lastSeenAt >= RELEASE_TIME_MS)
+    {
       phase = Phase::EMPTY;
+      SerialEvents::tileReleasedEvent(slotIndex, expectedUid);
+    }
     break;
   }
 }
@@ -93,7 +111,7 @@ void TileSlot::processUid(const MFRC522::Uid &uid, unsigned long now)
       digitalWrite(magnet, HIGH);
       phase = Phase::HOLDING;
       phaseStartedAt = now;
-      SerialEvents::tileDetected(slotIndex, expectedUid);
+      SerialEvents::tileDetectedEvent(slotIndex, expectedUid);
     }
     return;
 
@@ -108,7 +126,7 @@ void TileSlot::processUid(const MFRC522::Uid &uid, unsigned long now)
     lastSeenAt = now; // The released tile is still in range. Restart its quiet period.
     if (now - phaseStartedAt >= RELEASE_FAIL_MS)
     {
-      SerialEvents::slotError(SerialEvents::ErrorType::ReleaseBlocked, slotIndex, uid);
+      SerialEvents::errorEvent(SerialEvents::SlotError::ReleaseBlocked, slotIndex, uid);
       phaseStartedAt = now;
     }
     return;

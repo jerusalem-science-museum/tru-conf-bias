@@ -11,6 +11,9 @@ public:
   /// Call once after configuring the output pins and starting SPI.
   void init(byte slotIndex, byte magnetPin, byte chipSelectPin, byte resetPin);
 
+  /// Cancel a pending activation or release a held tile. Repeated requests preserve the release timers.
+  void releaseTile(unsigned long now);
+
   /// Check deadlines on every loop pass using the current millis() value.
   /// Expire unconfirmed tiles, switch the magnet off on tag loss or hold timeout,
   /// and return a releasing slot to EMPTY after a full interval without reading the released tile.

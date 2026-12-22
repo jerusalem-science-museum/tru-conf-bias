@@ -1,4 +1,4 @@
-# [] organize the serial messages than can be sent by the Arduino:
+# [v] organize the serial messages than can be sent by the Arduino:
 #    - define event types (TILE_DETECTED, BUTTON_PRESSED, ERROR, RESET, etc..) 
 #    - specific events needs spesific info. For example:
 #      a TILE_DETECTED event needs to include the tile's RFID and the slot index.
@@ -8,3 +8,5 @@
 #    - need a shared cpp method that will handle sending the events to the PI, so that all events will be sent in a uniform way.
 
 # [] organize the serial messages than can be sent by the PI
+
+# [] make sure that the format of the uid of the rfid tage matches the current implementation in the `sendSlotEvent` cpp method.

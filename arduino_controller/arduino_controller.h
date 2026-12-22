@@ -2,7 +2,7 @@
 
 #include "Arduino.h"
 #include <SPI.h>
-#include "serial_events.h"
+#include "serial_handler.h"
 #include "tile_slot.h"
 
 /*
@@ -113,12 +113,12 @@ void handleButtonPress()
   {
     if (buttonWasPressed(SELECT_BTN_PINS[i], selectButtonStates[i], now))
     {
-      SerialEvents::buttonPressed(i);
+      SerialEvents::buttonPressedEvent(i);
     }
   }
   if (buttonWasPressed(RST_BTN_PIN, resetButtonState, now))
   {
-    SerialEvents::reset();
+    SerialEvents::resetEvent();
     // TODO: Add reset logic here if needed (maybe the PI will handle everything)
   }
 }
@@ -135,7 +135,26 @@ void handleTileDetection()
   nextSlot = (nextSlot + 1) % NUM_SLOTS;
 }
 
-void handle_cmd(String cmd)
+/// Handle at most one complete command from the Pi per loop pass.
+void handleCommands()
 {
+  const char *command = SerialCommands::readCommand();
+  if (!command)
+    return;
 
+  switch (SerialCommands::getCommandType(command))
+  {
+  case SerialCommands::CommandType::RELEASE:
+  {
+    byte slotIndex;
+    if (SerialCommands::getSlotIndex(command, slotIndex, NUM_SLOTS))
+      tileSlots[slotIndex].releaseTile(millis());
+    else
+      SerialEvents::errorEvent(SerialEvents::CommandError::InvalidArgument, command);
+    break;
+  }
+  case SerialCommands::CommandType::UNKNOWN:
+    SerialEvents::errorEvent(SerialEvents::CommandError::UnknownCommand, command);
+    break;
+  }
 }
