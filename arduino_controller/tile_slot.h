@@ -13,17 +13,17 @@ public:
 
   /// Check deadlines on every loop pass using the current millis() value.
   /// Expire unconfirmed tiles, switch the magnet off on tag loss or hold timeout,
-  /// and return a releasing slot to EMPTY after a full interval without a UID read.
+  /// and return a releasing slot to EMPTY after a full interval without reading the released tile.
   void checkTimers(unsigned long now);
 
-  /// Poll this reader if its scan interval has elapsed at the supplied millis() value.
+  /// Poll this rfidReader if its scan interval has elapsed at the supplied millis() value.
   /// Wake the tag, then process a complete UID using the time the read finished.
   void pollIfDue(unsigned long now);
 
 private:
   enum class Phase : byte { EMPTY, WAITING, HOLDING, RELEASING };
 
-  MFRC522 reader;
+  MFRC522 rfidReader;
   byte slotIndex;
   byte magnet;
   Phase phase = Phase::EMPTY;
@@ -32,12 +32,8 @@ private:
   unsigned long lastSeenAt = 0;
   unsigned long lastPollAt = 0;
 
-  /// Process a UID sighting. A confirming read activates the magnet and emits TILE.
+  /// Update the slot after a successful UID read. A confirming read activates the magnet and reports the tile.
   /// During a hold, only the expected UID refreshes the tag-loss timer. During release,
-  /// any UID restarts the quiet period and can trigger ERR RELEASE_BLOCKED.
-  void observe(const MFRC522::Uid &uid, unsigned long now);
-
-  /// Write the event, zero-based slot and UID as one space-separated serial line.
-  /// Each UID byte occupies two uppercase hex digits, including any leading zero.
-  void sendEvent(const __FlashStringHelper *event, const MFRC522::Uid &uid) const;
+  /// only that same UID restarts the quiet period and can trigger a blocked-release error.
+  void processUid(const MFRC522::Uid &uid, unsigned long now);
 };

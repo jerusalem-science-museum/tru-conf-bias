@@ -1,0 +1,69 @@
+{
+  "direction": "Arduino to Raspberry Pi",
+  "wire_format": {
+    "encoding": "ASCII",
+    "separator": " ",
+    "line_ending": "\r\n",
+    "description": "Each line starts with the event's wire_name followed by its fields in the listed order. ERROR appends the fields for the selected error_type."
+  },
+  "fields": {
+    "slot_index": {
+      "type": "integer",
+      "encoding": "decimal",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "button_index": {
+      "type": "integer",
+      "encoding": "decimal",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "uid": {
+      "type": "string",
+      "encoding": "uppercase hexadecimal",
+      "byte_lengths": [4, 7, 10],
+      "description": "Two digits per RFID UID byte in read order, including leading zeros, with no separators."
+    },
+    "error_type": {
+      "type": "string",
+      "description": "One of the error_types listed under the ERROR event."
+    }
+  },
+  "events": {
+    "tile_detected": {
+      "wire_name": "TILE_DETECTED",
+      "fields": ["slot_index", "uid"],
+      "description": "Sent once when the slot confirms the tile, energizes the magnet and enters HOLDING.",
+      "example": "TILE_DETECTED 1 04A10B7F"
+    },
+    "button_pressed": {
+      "wire_name": "BUTTON_PRESSED",
+      "fields": ["button_index"],
+      "description": "Sent once per debounced press of a selection button.",
+      "example": "BUTTON_PRESSED 2"
+    },
+    "reset": {
+      "wire_name": "RESET",
+      "fields": [],
+      "description": "A debounced press of the reset button requests an exhibit reset.",
+      "example": "RESET"
+    },
+    "error": {
+      "wire_name": "ERROR",
+      "fields": ["error_type"],
+      "error_types": {
+        "TAG_LOST": {
+          "fields": ["slot_index", "uid"],
+          "description": "Slot {slot_index} lost sight of tile {uid} while holding it.",
+          "example": "ERROR TAG_LOST 1 04A10B7F"
+        },
+        "RELEASE_BLOCKED": {
+          "fields": ["slot_index", "uid"],
+          "description": "Slot {slot_index} still detects tile {uid} after the release deadline.",
+          "example": "ERROR RELEASE_BLOCKED 1 04A10B7F"
+        }
+      }
+    }
+  }
+}

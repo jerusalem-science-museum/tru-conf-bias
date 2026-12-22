@@ -1,3 +1,10 @@
-# [] tile detection mechanism should handle cases where a tile is taken out of its slot by force in the middle of an experiment.
+# [] organize the serial messages than can be sent by the Arduino:
+#    - define event types (TILE_DETECTED, BUTTON_PRESSED, ERROR, RESET, etc..) 
+#    - specific events needs spesific info. For example:
+#      a TILE_DETECTED event needs to include the tile's RFID and the slot index.
+#      a BUTTON_PRESSED event needs to include the button index.
+#      an error needs an error type and a description (maybe slot index, for example in tile release error, or if a tile went missing during holding).
+#    - need to keep it in a shared file so the python code could access it too
+#    - need a shared cpp method that will handle sending the events to the PI, so that all events will be sent in a uniform way.
 
-# [] tile release mechanism should verify that the tile is actually released from the slot, and handle cases where is not.
+# [] organize the serial messages than can be sent by the PI

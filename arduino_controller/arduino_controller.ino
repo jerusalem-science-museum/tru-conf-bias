@@ -12,4 +12,9 @@ void loop()
 {
   handleButtonPress();
   handleTileDetection();
+
+  // handle commands from the PI:
+  if (Serial.available()) {
+    handle_cmd(Serial.readStringUntil('\n'));
+  }
 }

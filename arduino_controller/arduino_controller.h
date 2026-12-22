@@ -1,7 +1,9 @@
+#pragma once
+
 #include "Arduino.h"
 #include <SPI.h>
+#include "serial_events.h"
 #include "tile_slot.h"
-#pragma once
 
 /*
  *
@@ -65,7 +67,7 @@ void setup_IO()
     // Set each idle level before enabling its output to avoid a startup pulse.
     digitalWrite(EM_PINS[i], LOW); // Active-high magnet driver: LOW keeps the magnet off.
     pinMode(EM_PINS[i], OUTPUT);
-    digitalWrite(MFRC_CS_PINS[i], HIGH); // Active-low chip select: HIGH keeps the reader deselected.
+    digitalWrite(MFRC_CS_PINS[i], HIGH); // Active-low chip select: HIGH keeps the rfidReader deselected.
     pinMode(MFRC_CS_PINS[i], OUTPUT);
   }
 
@@ -103,7 +105,7 @@ bool buttonWasPressed(byte pin, ButtonState &state, unsigned long now)
   return reading == BTN_PRESSED_LEVEL;
 }
 
-/// Poll all buttons once and send one serial line per press ("BTN <index>" or "RESET").
+/// Poll all buttons once and report each debounced selection or reset press.
 void handleButtonPress()
 {
   unsigned long now = millis();
@@ -111,18 +113,17 @@ void handleButtonPress()
   {
     if (buttonWasPressed(SELECT_BTN_PINS[i], selectButtonStates[i], now))
     {
-      Serial.print(F("BTN "));
-      Serial.println(i);
+      SerialEvents::buttonPressed(i);
     }
   }
   if (buttonWasPressed(RST_BTN_PIN, resetButtonState, now))
   {
-    Serial.println(F("RESET"));
+    SerialEvents::reset();
     // TODO: Add reset logic here if needed (maybe the PI will handle everything)
   }
 }
 
-/// Service every slot's deadlines, then give one reader a turn on the shared SPI bus.
+/// Service every slot's deadlines, then give one rfidReader a turn on the shared SPI bus.
 void handleTileDetection()
 {
   static byte nextSlot = 0;
@@ -132,4 +133,9 @@ void handleTileDetection()
 
   tileSlots[nextSlot].pollIfDue(now);
   nextSlot = (nextSlot + 1) % NUM_SLOTS;
+}
+
+void handle_cmd(String cmd)
+{
+
 }
