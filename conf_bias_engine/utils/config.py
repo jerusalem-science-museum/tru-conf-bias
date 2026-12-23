@@ -18,6 +18,9 @@ class LoggingConfig:
 class ArduinoConfig:
     port: str
     baudrate: int
+    encoding: str
+    line_ending: str
+    field_separator: str
 
 
 def get_config(config_yaml_path: str = CONFIG_FILE_PATH) -> dict:
@@ -31,9 +34,13 @@ def get_logging_config() -> LoggingConfig:
 
 
 def get_arduino_config() -> ArduinoConfig:
-    """Pick the right port for the current OS."""
+    """Load the Arduino serial settings and select the port for the current OS."""
     ard_config = get_config()["arduino"]
     port = ard_config.get("portwin" if platform.system() == "Windows" else "portlinux")
-    baudrate = ard_config.get("baudrate")
-
-    return ArduinoConfig(port=port, baudrate=baudrate)
+    return ArduinoConfig(
+        port=port,
+        baudrate=ard_config.get("baudrate"),
+        encoding=ard_config.get("encoding", "ASCII"),
+        line_ending=ard_config.get("line_ending", "\r\n"),
+        field_separator=ard_config.get("field_separator", " "),
+    )

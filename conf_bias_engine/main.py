@@ -10,7 +10,12 @@ class Main:
     def __init__(self) -> None:
         ard_config = get_arduino_config()
         LOGGER.info("Using port %s at %d baud for Arduino", ard_config.port, ard_config.baudrate)
-        self.arduino = ArduinoCommunicator(ser=serial.Serial(ard_config.port, ard_config.baudrate))
+        self.arduino = ArduinoCommunicator(
+            ser=serial.Serial(ard_config.port, ard_config.baudrate),
+            encoding=ard_config.encoding,
+            line_ending=ard_config.line_ending,
+            field_separator=ard_config.field_separator,
+        )
         self.experiment = ConfBiasExperiment(arduino=self.arduino)
 
     def run(self) -> None:

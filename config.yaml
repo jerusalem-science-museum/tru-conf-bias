@@ -8,3 +8,6 @@ arduino:
   portwin: "COM0"
   portlinux:  "/dev/pts/3" # "/dev/ttyUSB0" ] # try the virtual connection first, then the real one.
   baudrate: 115200
+  encoding: "ASCII"
+  line_ending: "\r\n"
+  field_separator: " "
