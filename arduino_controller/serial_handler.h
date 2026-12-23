@@ -24,8 +24,8 @@ namespace SerialEvents
   /// Identify the fault, the affected slot and its tile.
   void errorEvent(SlotError type, byte slotIndex, const MFRC522::Uid &uid);
 
-  /// Quote the rejected command unless it was too long.
-  void errorEvent(CommandError type, const char *command = "");
+  /// Quote the rejected command or its captured prefix.
+  void errorEvent(CommandError type, const char *command);
 }
 
 namespace SerialCommands

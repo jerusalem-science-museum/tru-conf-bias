@@ -36,7 +36,7 @@
     "command_line": {
       "type": "string",
       "encoding": "JSON string",
-      "description": "The rejected command without its line ending, enclosed in double quotes. Decode the rest of the line as a single JSON string, preserving spaces and escaped characters."
+      "description": "The rejected command or the prefix specified by the error type, without its line ending, enclosed in double quotes. Decode the rest of the line as a single JSON string, preserving spaces and escaped characters."
     }
   },
   "commands": {
@@ -97,9 +97,9 @@
           "example": "ERROR INVALID_ARGUMENT \"RELEASE 5\""
         },
         "COMMAND_TOO_LONG": {
-          "fields": [],
-          "description": "The command exceeded max_command_bytes, excluding the line ending. The Arduino discarded it without echoing a truncated command.",
-          "example": "ERROR COMMAND_TOO_LONG"
+          "fields": ["command_line"],
+          "description": "The command exceeded max_command_bytes, excluding the line ending. The Arduino discards the command and echoes its first max_command_bytes + 1 bytes in command_line.",
+          "example": "ERROR COMMAND_TOO_LONG \"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\""
         }
       }
     }

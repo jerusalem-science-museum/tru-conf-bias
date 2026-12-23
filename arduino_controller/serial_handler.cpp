@@ -56,10 +56,10 @@ namespace SerialEvents
   }
 
   // Write a JSON string directly to Serial, keeping the entire event on one ASCII line.
-  static void printQuotedCommand(const char *command)
+  static void printQuotedCommand(const char *command, size_t length)
   {
     Serial.print('"');
-    for (size_t i = 0; command[i] != '\0'; ++i)
+    for (size_t i = 0; i < length; ++i)
     {
       const byte c = command[i];
       if (c < 0x20 || c > 0x7E)
@@ -79,7 +79,7 @@ namespace SerialEvents
     Serial.println('"');
   }
 
-  void errorEvent(CommandError type, const char *command)
+  static void errorEvent(CommandError type, const char *command, size_t length)
   {
     switch (type)
     {
@@ -90,11 +90,16 @@ namespace SerialEvents
       Serial.print(F("ERROR INVALID_ARGUMENT "));
       break;
     case CommandError::CommandTooLong:
-      Serial.println(F("ERROR COMMAND_TOO_LONG"));
-      return;
+      Serial.print(F("ERROR COMMAND_TOO_LONG "));
+      break;
     }
 
-    printQuotedCommand(command);
+    printQuotedCommand(command, length);
+  }
+
+  void errorEvent(CommandError type, const char *command)
+  {
+    errorEvent(type, command, strlen(command));
   }
 }
 
@@ -103,7 +108,7 @@ namespace SerialCommands
   const char *readCommand()
   {
     const byte MAX_COMMAND_LENGTH = 31;
-    // Allow one byte for an optional '\r' and one more to detect an oversized command.
+    // Keep one extra command byte for the error and room for an optional '\r'.
     static char buffer[MAX_COMMAND_LENGTH + 2];
     static byte length = 0;
 
@@ -132,7 +137,7 @@ namespace SerialCommands
       if (length > MAX_COMMAND_LENGTH)
       {
         length = 0;
-        SerialEvents::errorEvent(SerialEvents::CommandError::CommandTooLong);
+        SerialEvents::errorEvent(SerialEvents::CommandError::CommandTooLong, buffer, MAX_COMMAND_LENGTH + 1);
         return nullptr;
       }
 

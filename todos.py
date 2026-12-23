@@ -7,6 +7,6 @@
 #    - need to keep it in a shared file so the python code could access it too
 #    - need a shared cpp method that will handle sending the events to the PI, so that all events will be sent in a uniform way.
 
-# [] organize the serial messages than can be sent by the PI
+# [v] organize the serial messages than can be sent by the PI
 
 # [] make sure that the format of the uid of the rfid tage matches the current implementation in the `sendSlotEvent` cpp method.

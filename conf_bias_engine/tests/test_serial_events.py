@@ -132,8 +132,7 @@ class SerialEventsTests(unittest.TestCase):
         ]
         for code, command in cases:
             with self.subTest(error=code):
-                fields = {} if code == "COMMAND_TOO_LONG" else {"command_line": command}
-                reply = self.message(EVENTS["error"], error_type=code, **fields)
+                reply = self.message(EVENTS["error"], error_type=code, command_line=command)
                 self.assertEqual(reply, ERRORS[code]["example"])
                 self.assert_exchange(command + EOL, replies=[reply])
 
@@ -167,17 +166,21 @@ class SerialEventsTests(unittest.TestCase):
         limit = WIRE["max_command_bytes"]
         prefix = RELEASE["wire_name"] + WIRE["separator"]
         exact = prefix + "1".zfill(limit - len(prefix))
-        too_long = ERRORS["COMMAND_TOO_LONG"]["example"]
+        one_over = exact + "0"
+        reply = self.message(EVENTS["error"], error_type="COMMAND_TOO_LONG", command_line=one_over)
         for ending in (EOL, "\n"):
             with self.subTest(ending=ending):
                 self.assert_exchange(exact + ending, releases=[1])
-                self.assert_exchange(exact + "0" + ending, replies=[too_long])
+                self.assert_exchange(one_over + ending, replies=[reply])
 
         # Discard the whole oversized line, including a suffix that looks like a valid command.
-        oversized = "X" * (limit + 10)
+        escaped_tail = ' "a\\b"\x01'
+        echoed = "X" * (limit + 1 - len(escaped_tail)) + escaped_tail
+        oversized = echoed + "Y" * 10
         self.assert_exchange(oversized)
+        reply = self.message(EVENTS["error"], error_type="COMMAND_TOO_LONG", command_line=echoed)
         next_command = self.message(RELEASE, slot_index=2)
         self.assert_exchange(
-            oversized, RELEASE["example"] + EOL + next_command + EOL,
-            replies=[too_long], releases=[2],
+            oversized[:limit], oversized[limit:], RELEASE["example"] + EOL + next_command + EOL,
+            replies=[reply], releases=[2],
         )
