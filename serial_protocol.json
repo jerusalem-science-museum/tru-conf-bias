@@ -1,107 +1,30 @@
 {
-  "directions": {
-    "events": "Arduino to Raspberry Pi",
-    "commands": "Raspberry Pi to Arduino"
-  },
-  "wire_format": {
-    "encoding": "ASCII",
-    "separator": " ",
-    "line_ending": "\r\n",
-    "max_command_bytes": 31,
-    "description": "Each line starts with the event or command wire_name followed by its fields in the listed order. ERROR appends the fields for the selected error_type."
-  },
+  "separator": " ",
+  "line_ending": "\r\n",
+  "encoding": "ASCII",
+  "max_command_bytes": 31,
+
   "fields": {
-    "slot_index": {
-      "type": "integer",
-      "encoding": "decimal",
-      "minimum": 0,
-      "maximum": 2
-    },
-    "button_index": {
-      "type": "integer",
-      "encoding": "decimal",
-      "minimum": 0,
-      "maximum": 4
-    },
-    "uid": {
-      "type": "string",
-      "encoding": "uppercase hexadecimal",
-      "byte_lengths": [4, 7, 10],
-      "description": "Two digits per RFID UID byte in read order, including leading zeros, with no separators."
-    },
+    "slot_index": { "type": "integer", "min": 0, "max": 2 },
+    "button_index": { "type": "integer", "min": 0, "max": 4 },
+    "uid": { "type": "uppercase_hex", "byte_lengths": [4, 7, 10] },
     "error_type": {
       "type": "string",
-      "description": "One of the error_types listed under the ERROR event."
+      "values": ["TAG_LOST", "RELEASE_BLOCKED", "UNKNOWN_COMMAND", "INVALID_ARGUMENT", "COMMAND_TOO_LONG"]
     },
-    "command_line": {
-      "type": "string",
-      "encoding": "JSON string",
-      "description": "The rejected command or the prefix specified by the error type, without its line ending, enclosed in double quotes. Decode the rest of the line as a single JSON string, preserving spaces and escaped characters."
-    }
+    "command_line": { "type": "json_string" }
   },
-  "commands": {
-    "release": {
-      "wire_name": "RELEASE",
-      "fields": ["slot_index"],
-      "description": "Cancel a pending activation or switch off the magnet holding a tile in the specified slot.",
-      "example": "RELEASE 1"
-    }
-  },
+
   "events": {
-    "tile_detected": {
-      "wire_name": "TILE_DETECTED",
-      "fields": ["slot_index", "uid"],
-      "description": "Sent once when the slot confirms the tile, energizes the magnet and enters HOLDING.",
-      "example": "TILE_DETECTED 1 04A10B7F"
-    },
-    "tile_released": {
-      "wire_name": "TILE_RELEASED",
-      "fields": ["slot_index", "uid"],
-      "description": "Sent once when the released UID has gone unread for the full release interval and the slot returns to EMPTY.",
-      "example": "TILE_RELEASED 1 04A10B7F"
-    },
-    "button_pressed": {
-      "wire_name": "BUTTON_PRESSED",
-      "fields": ["button_index"],
-      "description": "Sent once per debounced press of a selection button.",
-      "example": "BUTTON_PRESSED 2"
-    },
-    "reset": {
-      "wire_name": "RESET",
-      "fields": [],
-      "description": "A debounced press of the reset button requests an exhibit reset.",
-      "example": "RESET"
-    },
-    "error": {
-      "wire_name": "ERROR",
-      "fields": ["error_type"],
-      "error_types": {
-        "TAG_LOST": {
-          "fields": ["slot_index", "uid"],
-          "description": "Slot {slot_index} lost sight of tile {uid} while holding it.",
-          "example": "ERROR TAG_LOST 1 04A10B7F"
-        },
-        "RELEASE_BLOCKED": {
-          "fields": ["slot_index", "uid"],
-          "description": "Slot {slot_index} still detects tile {uid} after the release deadline.",
-          "example": "ERROR RELEASE_BLOCKED 1 04A10B7F"
-        },
-        "UNKNOWN_COMMAND": {
-          "fields": ["command_line"],
-          "description": "The Arduino did not recognize the command.",
-          "example": "ERROR UNKNOWN_COMMAND \"EJECT 1\""
-        },
-        "INVALID_ARGUMENT": {
-          "fields": ["command_line"],
-          "description": "The command had invalid arguments.",
-          "example": "ERROR INVALID_ARGUMENT \"RELEASE 5\""
-        },
-        "COMMAND_TOO_LONG": {
-          "fields": ["command_line"],
-          "description": "The command exceeded max_command_bytes, excluding the line ending. The Arduino discards the command and echoes its first max_command_bytes + 1 bytes in command_line.",
-          "example": "ERROR COMMAND_TOO_LONG \"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\""
-        }
-      }
-    }
+    "RESET": [],
+    "BUTTON_PRESSED": ["button_index"],
+    "TILE_DETECTED": ["slot_index", "uid"],
+    "TILE_RELEASED": ["slot_index", "uid"],
+    "SLOT_ERROR": ["error_type", "slot_index", "uid"],
+    "COMMAND_ERROR": ["error_type", "command_line"]
+  },
+
+  "commands": {
+    "RELEASE": ["slot_index"]
   }
 }

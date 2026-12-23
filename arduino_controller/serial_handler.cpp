@@ -47,10 +47,10 @@ namespace SerialEvents
     switch (type)
     {
     case SlotError::TagLost:
-      sendSlotEvent(F("ERROR TAG_LOST"), slotIndex, uid);
+      sendSlotEvent(F("SLOT_ERROR TAG_LOST"), slotIndex, uid);
       break;
     case SlotError::ReleaseBlocked:
-      sendSlotEvent(F("ERROR RELEASE_BLOCKED"), slotIndex, uid);
+      sendSlotEvent(F("SLOT_ERROR RELEASE_BLOCKED"), slotIndex, uid);
       break;
     }
   }
@@ -84,13 +84,13 @@ namespace SerialEvents
     switch (type)
     {
     case CommandError::UnknownCommand:
-      Serial.print(F("ERROR UNKNOWN_COMMAND "));
+      Serial.print(F("COMMAND_ERROR UNKNOWN_COMMAND "));
       break;
     case CommandError::InvalidArgument:
-      Serial.print(F("ERROR INVALID_ARGUMENT "));
+      Serial.print(F("COMMAND_ERROR INVALID_ARGUMENT "));
       break;
     case CommandError::CommandTooLong:
-      Serial.print(F("ERROR COMMAND_TOO_LONG "));
+      Serial.print(F("COMMAND_ERROR COMMAND_TOO_LONG "));
       break;
     }
 

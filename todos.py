@@ -10,3 +10,6 @@
 # [v] organize the serial messages than can be sent by the PI
 
 # [] make sure that the format of the uid of the rfid tage matches the current implementation in the `sendSlotEvent` cpp method.
+
+# [] maybe get rid of the serial protocol stuff, and simply implement the parsing in the python (like in the connect4 project)
+
