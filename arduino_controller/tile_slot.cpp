@@ -66,7 +66,7 @@ void TileSlot::checkTimers(unsigned long now)
   }
 }
 
-void TileSlot::pollIfDue(unsigned long now)
+void TileSlot::pollIfDue(unsigned long now, bool releaseAllTileInProgress)
 {
   if (now - lastPollAt < POLL_MS)
     return;
@@ -82,7 +82,9 @@ void TileSlot::pollIfDue(unsigned long now)
 
   now = millis();
   checkTimers(now); // A deadline may have passed during the SPI read.
-  processUid(rfidReader.uid, now);
+  // Keep watching for blocked releases without starting new holds in cleared slots.
+  if (!releaseAllTileInProgress || phase == Phase::RELEASING)
+    processUid(rfidReader.uid, now);
   rfidReader.PICC_HaltA();
 }
 

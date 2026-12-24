@@ -14,6 +14,8 @@ public:
   /// Cancel a pending activation or release a held tile. Repeated requests preserve the release timers.
   void releaseTile(unsigned long now);
 
+  bool isEmpty() const { return phase == Phase::EMPTY; }
+
   /// Check deadlines on every loop pass using the current millis() value.
   /// Expire unconfirmed tiles, switch the magnet off on tag loss or hold timeout,
   /// and return a releasing slot to EMPTY after a full interval without reading the released tile.
@@ -21,7 +23,7 @@ public:
 
   /// Poll this rfidReader if its scan interval has elapsed at the supplied millis() value.
   /// Wake the tag, then process a complete UID using the time the read finished.
-  void pollIfDue(unsigned long now);
+  void pollIfDue(unsigned long now, bool releaseAllTileInProgress);
 
 private:
   enum class Phase : byte { EMPTY, WAITING, HOLDING, RELEASING };

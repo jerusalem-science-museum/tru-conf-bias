@@ -22,6 +22,9 @@ namespace SerialEvents
   /// Report the released UID when the slot becomes ready again.
   void tileReleasedEvent(byte slotIndex, const MFRC522::Uid &uid);
 
+  /// Confirm completion of a full release, including an already empty board.
+  void allSlotsClearEvent();
+
   /// Report one debounced press of a selection button.
   void buttonPressedEvent(byte buttonIndex);
 

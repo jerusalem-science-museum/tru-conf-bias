@@ -8,18 +8,19 @@ using __FlashStringHelper = char;
 #define F(text) text
 const int HEX = 16;
 
-// Hardware calls used by arduino_controller.h outside handleCommands().
+// The command fixture and the simulated sketch supply their own pins and clock.
 enum { A0, A1, A2, A3, A4, A5 };
 enum { LOW, HIGH, OUTPUT, INPUT_PULLUP };
 inline void pinMode(byte, byte) {}
-inline void digitalWrite(byte, byte) {}
+void digitalWrite(byte pin, byte level);
 inline int digitalRead(byte) { return HIGH; }
-inline unsigned long millis() { return 0; }
+unsigned long millis();
 
 // Each input chunk is a fragment of the ASCII stream. Only Serial writes to stdout.
 struct TestSerial
 {
   const char *input = "";
+  void begin(unsigned long) {}
   int available() { return strlen(input); }
   int read() { return *input ? *input++ : -1; }
 

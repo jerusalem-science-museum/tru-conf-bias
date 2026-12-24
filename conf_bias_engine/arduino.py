@@ -28,6 +28,8 @@ class ArduinoCommunicator:
         self._reset_callback: Callable[[], None] | None = None
         self._on_button_pressed_callback: Callable[[int], None] | None = None
         self._on_tile_detected_callback: Callable[[int, str], None] | None = None
+        self._on_tile_released_callback: Callable[[int, str], None] | None = None
+        self._on_all_slots_clear_callback: Callable[[], None] | None = None
 
     def set_reset_callback(self, callback: Callable[[], None]) -> None:
         """This callback is called when the reset button is pressed."""
@@ -48,6 +50,14 @@ class ArduinoCommunicator:
         """
         self._on_tile_detected_callback = callback
 
+    def set_on_tile_released_callback(self, callback: Callable[[int, str], None]) -> None:
+        """Report the slot and UID of each released tile."""
+        self._on_tile_released_callback = callback
+
+    def set_on_all_slots_clear_callback(self, callback: Callable[[], None]) -> None:
+        """Report completion of a full release, even when no tiles were held."""
+        self._on_all_slots_clear_callback = callback
+
     def read_loop(self) -> None:
         """Read serial data in the background and handle events on the calling thread."""
         reader = Thread(target=self._read_serial_lines, name="arduino-reader")
@@ -63,7 +73,7 @@ class ArduinoCommunicator:
         self._send_command("RELEASE_TILE", slot_index=slot_index)
 
     def release_all_tiles(self) -> None:
-        """Turn off the magnets in all slots to release all tiles."""
+        """Request a full release. The Arduino reports completion with ALL_SLOTS_CLEAR."""
         self._send_command("RELEASE_ALL")
 
     def _read_serial_lines(self) -> None:
@@ -107,6 +117,7 @@ class ArduinoCommunicator:
             self._handle_event(event)
 
     def _handle_event(self, event: str) -> None:
+        # TODO: should we add a break or return at every case's end?
         parts = event.split(self._serial_field_separator)
         match parts[0]:
             case "RESET":
@@ -122,7 +133,13 @@ class ArduinoCommunicator:
             case "TILE_RELEASED":
                 if len(parts) != 3 or not parts[1].isdigit():  # TODO: validate UID format?
                     self._logger.warning("Invalid TILE_RELEASED event from Arduino: %r", event)
+                    return
                 self._handle_tile_released(int(parts[1]), parts[2])
+            case "ALL_SLOTS_CLEAR":
+                if len(parts) != 1:
+                    self._logger.warning("Invalid ALL_SLOTS_CLEAR event from Arduino: %r", event)
+                    return
+                self._handle_all_slots_clear()
             case "ERROR":
                 # TODO: validate error types from some list of known errors?
                 if len(parts) < 3:
@@ -149,6 +166,13 @@ class ArduinoCommunicator:
 
     def _handle_tile_released(self, slot_index: int, uid: str) -> None:
         self._logger.info("Arduino released tile %s from slot %d", uid, slot_index)
+        if self._on_tile_released_callback is not None:
+            self._on_tile_released_callback(slot_index, uid)
+
+    def _handle_all_slots_clear(self) -> None:
+        self._logger.info("Arduino confirmed all slots are clear")
+        if self._on_all_slots_clear_callback is not None:
+            self._on_all_slots_clear_callback()
 
     def _handle_error(self, error_type: str, error_info: str) -> None:
         self._logger.warning("Received error event from Arduino: ERROR %s: %s", error_type, error_info)

@@ -36,6 +36,12 @@ namespace SerialEvents
     sendSlotEvent(F("TILE_RELEASED"), slotIndex, uid);
   }
 
+  void allSlotsClearEvent()
+  {
+    Serial.print(F("ALL_SLOTS_CLEAR"));
+    Serial.print(SerialProtocol::LINE_ENDING);
+  }
+
   void buttonPressedEvent(byte buttonIndex)
   {
     printFieldWithSeparator(F("BUTTON_PRESSED"));

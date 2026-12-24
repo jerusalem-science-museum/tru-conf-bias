@@ -6,6 +6,8 @@
 #endif
 
 TestSerial Serial;
+void digitalWrite(byte, byte) {}
+unsigned long millis() { return 0; }
 
 // Record releases separately from the serial bytes. No RFID hardware is needed.
 void TileSlot::releaseTile(unsigned long)
@@ -15,7 +17,7 @@ void TileSlot::releaseTile(unsigned long)
 
 void TileSlot::init(byte, byte, byte, byte) {}
 void TileSlot::checkTimers(unsigned long) {}
-void TileSlot::pollIfDue(unsigned long) {}
+void TileSlot::pollIfDue(unsigned long, bool) {}
 
 static void emitEvents()
 {

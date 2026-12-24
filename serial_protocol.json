@@ -20,6 +20,7 @@
     "BUTTON_PRESSED": ["button_index"],
     "TILE_DETECTED": ["slot_index", "uid"],
     "TILE_RELEASED": ["slot_index", "uid"],
+    "ALL_SLOTS_CLEAR": [],
     "SLOT_ERROR": ["error_type", "slot_index", "uid"],
     "COMMAND_ERROR": ["error_type", "command_line"]
   },

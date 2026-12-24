@@ -29,6 +29,25 @@ class ArduinoReadLoopTests(unittest.TestCase):
             self.arduino.read_loop()
         self.assertEqual(reset.call_count, 2)
 
+    def test_release_callbacks_follow_serial_order_even_with_missing_tile_events(self):
+        callbacks = Mock()
+        self.arduino.set_on_tile_released_callback(callbacks.tile_released)
+        self.arduino.set_on_all_slots_clear_callback(callbacks.all_clear)
+        self.port.readline.side_effect = [
+            b"ALL_SLOTS_CLEAR\r\n",  # No tiles held.
+            b"TILE_RELEASED 2 00123456\r\n",
+            b"ALL_SLOTS_",
+            b"CLEAR\n",
+            serial.SerialException("simulated disconnect"),
+        ]
+        with self.assertLogs("experiment", level="INFO"):
+            self.arduino.read_loop()
+        self.assertEqual(callbacks.mock_calls, [
+            call.all_clear(),
+            call.tile_released(2, "00123456"),
+            call.all_clear(),
+        ])
+
     def test_reads_during_callback_and_drains_valid_events_on_disconnect(self):
         handler_started = Event()
         port_closed = Event()
@@ -104,6 +123,15 @@ class ArduinoReadLoopTests(unittest.TestCase):
 class ArduinoEventTests(unittest.TestCase):
     def setUp(self):
         self.arduino = ArduinoCommunicator(Mock(spec=serial.Serial))
+
+    def test_invalid_release_events_do_not_trigger_callbacks(self):
+        callbacks = Mock()
+        self.arduino.set_on_tile_released_callback(callbacks.tile_released)
+        self.arduino.set_on_all_slots_clear_callback(callbacks.all_clear)
+        with self.assertLogs("experiment", level="WARNING"):
+            self.arduino._handle_event("TILE_RELEASED 1")
+            self.arduino._handle_event("ALL_SLOTS_CLEAR 1")
+        self.assertEqual(callbacks.mock_calls, [])
 
     def test_events_call_registered_callbacks_and_log_tile_release(self):
         callbacks = Mock()

@@ -39,6 +39,7 @@ const byte BTN_PRESSED_LEVEL = LOW;
 const unsigned long BTN_DEBOUNCE_MS = 25;
 
 TileSlot tileSlots[NUM_SLOTS];
+bool releaseAllTileInProgress = false;
 
 struct ButtonState
 {
@@ -123,6 +124,14 @@ void handleButtonPress()
   }
 }
 
+bool allSlotsEmpty()
+{
+  for (const TileSlot &slot : tileSlots)
+    if (!slot.isEmpty())
+      return false;
+  return true;
+}
+
 /// Service every slot's deadlines, then give one rfidReader a turn on the shared SPI bus.
 void handleTileDetection()
 {
@@ -131,8 +140,14 @@ void handleTileDetection()
   for (TileSlot &slot : tileSlots)
     slot.checkTimers(now);
 
-  tileSlots[nextSlot].pollIfDue(now);
+  tileSlots[nextSlot].pollIfDue(now, releaseAllTileInProgress);
   nextSlot = (nextSlot + 1) % NUM_SLOTS;
+
+  if (releaseAllTileInProgress && allSlotsEmpty())
+  {
+    SerialEvents::allSlotsClearEvent();
+    releaseAllTileInProgress = false;
+  }
 }
 
 /// Handle at most one complete command from the Pi per loop pass.
@@ -161,6 +176,7 @@ void handleCommands()
       break;
     }
 
+    releaseAllTileInProgress = true;
     const unsigned long now = millis();
     for (TileSlot &slot : tileSlots)
       slot.releaseTile(now);

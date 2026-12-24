@@ -21,29 +21,34 @@ MAX_COMMAND_BYTES = 31
 class SerialEventsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Compile once, then start each exchange with an empty Arduino receive buffer.
+        # Use a command spy for parser tests and the real slot implementation for releases.
         build = tempfile.TemporaryDirectory()
         cls.addClassCleanup(build.cleanup)
         cls.executable = Path(build.name) / "emit_events.exe"
+        cls.sketch = Path(build.name) / "release_all.exe"
         compiler = shutil.which("g++") or shutil.which("clang++")
         command = [compiler] if compiler else [sys.executable, "-m", "ziglang", "c++"]
-        subprocess.run(
-            [
-                *command, "-std=c++11",
-                "-I", FIXTURES,
-                "-I", SKETCH,
-                SKETCH / "serial_handler.cpp",
-                FIXTURES / "emit_events.cpp",
-                "-o", cls.executable,
-            ],
-            cwd=build.name,
-            check=True,
-            timeout=180,
-        )
+        for executable, sources in (
+            (cls.executable, [FIXTURES / "emit_events.cpp"]),
+            (cls.sketch, [FIXTURES / "release_all.cpp", SKETCH / "tile_slot.cpp"]),
+        ):
+            subprocess.run(
+                [
+                    *command, "-std=c++11",
+                    "-I", FIXTURES,
+                    "-I", SKETCH,
+                    SKETCH / "serial_handler.cpp",
+                    *sources,
+                    "-o", executable,
+                ],
+                cwd=build.name,
+                check=True,
+                timeout=180,
+            )
 
-    def assert_exchange(self, *chunks, replies=(), releases=()):
+    def assert_exchange(self, *chunks, replies=(), releases=(), executable=None):
         result = subprocess.run(
-            [self.executable, *chunks], capture_output=True, check=True, timeout=5
+            [executable or self.executable, *chunks], capture_output=True, check=True, timeout=5
         )
         expected = "".join(line + EOL for line in replies).encode("ascii")
         self.assertEqual(result.stdout, expected)
@@ -71,6 +76,34 @@ class SerialEventsTests(unittest.TestCase):
 
     def test_release_all_targets_every_slot_once(self):
         self.assert_exchange("RELEASE_ALL" + EOL, releases=[0, 1, 2])
+
+    def test_empty_board_confirms_once_per_full_release(self):
+        self.assert_exchange("empty", executable=self.sketch, replies=[
+            "ALL_SLOTS_CLEAR",
+            "ALL_SLOTS_CLEAR",
+        ])
+
+    def test_release_all_waits_for_held_and_pending_tiles(self):
+        self.assert_exchange("partial", executable=self.sketch, replies=[
+            "TILE_DETECTED 0 00000001",
+            "TILE_RELEASED 0 00000001",
+            "TILE_RELEASED 1 00000002",
+            "ALL_SLOTS_CLEAR",
+        ])
+
+    def test_blocked_release_delays_all_clear_and_new_holds(self):
+        self.assert_exchange("blocked", executable=self.sketch, replies=[
+            "TILE_DETECTED 0 00000001",
+            "TILE_DETECTED 1 00000002",
+            "TILE_DETECTED 2 00000003",
+            "TILE_RELEASED 0 00000001",
+            "TILE_RELEASED 1 00000002",
+            "ERROR RELEASE_BLOCKED 2 00000003",
+            "TILE_RELEASED 2 00000003",
+            "ALL_SLOTS_CLEAR",
+            "TILE_DETECTED 0 00000004",
+            "TILE_RELEASED 0 00000004",  # RELEASE_TILE does not produce ALL_SLOTS_CLEAR.
+        ])
 
     def test_release_all_rejects_arguments_and_trailing_spaces(self):
         for command in ("RELEASE_ALL 1", "RELEASE_ALL "):
