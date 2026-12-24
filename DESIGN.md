@@ -1,6 +1,19 @@
 # What's the Rule? Exhibit design
 
-**Status** — Round 5 and its follow-up are recorded. The full-release serial exchange in section 7 is implemented. The exhibit lifecycle in section 6 is still a design.
+## Where to resume
+
+**Next session — Round 6, display design.** Rounds 1–5 and the reset follow-up are complete. Continue the design interview using the grilling skill. Ask the next set of independent questions together, recommend an answer for each and wait for the owner's decisions. Record agreed decisions here. The serial change was the only implementation approved so far.
+
+The display is one physical screen behind four openings. Three show example images. The fourth changes from instructions to five choices aligned with physical buttons, then to the result. Hebrew, Arabic and English appear together. Start with the physical layout and calibration, then cover rendering, right-to-left text and how to keep the display responsive while Arduino events arrive. The graphics library and event loop are still open. [Main](conf_bias_engine/main.py) currently calls a blocking `ArduinoCommunicator.read_loop()` that dispatches callbacks on its calling thread.
+
+| Checkpoint | Where things stand |
+| --- | --- |
+| Agreed design | Sections 5–6 describe the shared item and rule catalogs, immutable experiment definitions, per-play sessions and five states. The YAML examples, display, session logic and visitor timers are still design work. Section 4's controller arrangement is a proposal. |
+| Implemented | Commit `d1b985b` adds the full-release exchange in section 7. Python receives individual releases and the authoritative `ALL_SLOTS_CLEAR` signal. New magnet activations pause during a full release. |
+| Verified | All 24 tests passed, including simulated empty, partial and blocked releases. The Arduino Nano sketch compiled. The firmware has yet to be uploaded and tested on the physical exhibit. |
+| Still open | Section 9 tracks deferred work. The slot lights need a command, `TAG_LOST` handling is undecided and the current 15-second per-slot firmware cutoff still needs the planned emergency release behavior. |
+
+The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) is in this repository. The original HTML demo, `מה הכלל_ (גרסת ניסיון) (2).html`, sits one directory above it in the local workspace. Section 3 records which prototype behaviors were adopted or deferred.
 
 ## 1. Project objectives
 
