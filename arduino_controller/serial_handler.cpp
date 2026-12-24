@@ -5,12 +5,17 @@
 
 namespace SerialEvents
 {
+  template <typename T>
+  static void printFieldWithSeparator(T field)
+  {
+    Serial.print(field);
+    Serial.print(SerialProtocol::FIELD_SEPARATOR);
+  }
+
   static void sendSlotEvent(const __FlashStringHelper *event, byte slotIndex, const MFRC522::Uid &uid)
   {
-    Serial.print(event);
-    Serial.print(' ');
-    Serial.print(slotIndex);
-    Serial.print(' ');
+    printFieldWithSeparator(event);
+    printFieldWithSeparator(slotIndex);
     for (byte i = 0; i < uid.size; ++i)
     {
       // Keep two hex digits per UID byte, including leading zeros.
@@ -18,7 +23,7 @@ namespace SerialEvents
         Serial.print('0');
       Serial.print(uid.uidByte[i], HEX);
     }
-    Serial.println();
+    Serial.print(SerialProtocol::LINE_ENDING);
   }
 
   void tileDetectedEvent(byte slotIndex, const MFRC522::Uid &uid)
@@ -33,24 +38,27 @@ namespace SerialEvents
 
   void buttonPressedEvent(byte buttonIndex)
   {
-    Serial.print(F("BUTTON_PRESSED "));
-    Serial.println(buttonIndex);
+    printFieldWithSeparator(F("BUTTON_PRESSED"));
+    Serial.print(buttonIndex);
+    Serial.print(SerialProtocol::LINE_ENDING);
   }
 
   void resetEvent()
   {
-    Serial.println(F("RESET"));
+    Serial.print(F("RESET"));
+    Serial.print(SerialProtocol::LINE_ENDING);
   }
 
   void errorEvent(SlotError type, byte slotIndex, const MFRC522::Uid &uid)
   {
+    printFieldWithSeparator(F("ERROR"));
     switch (type)
     {
     case SlotError::TagLost:
-      sendSlotEvent(F("ERROR TAG_LOST"), slotIndex, uid);
+      sendSlotEvent(F("TAG_LOST"), slotIndex, uid);
       break;
     case SlotError::ReleaseBlocked:
-      sendSlotEvent(F("ERROR RELEASE_BLOCKED"), slotIndex, uid);
+      sendSlotEvent(F("RELEASE_BLOCKED"), slotIndex, uid);
       break;
     }
   }
@@ -76,21 +84,23 @@ namespace SerialEvents
         Serial.print(static_cast<char>(c));
       }
     }
-    Serial.println('"');
+    Serial.print('"');
+    Serial.print(SerialProtocol::LINE_ENDING);
   }
 
   static void errorEvent(CommandError type, const char *command, size_t length)
   {
+    printFieldWithSeparator(F("ERROR"));
     switch (type)
     {
     case CommandError::UnknownCommand:
-      Serial.print(F("ERROR UNKNOWN_COMMAND "));
+      printFieldWithSeparator(F("UNKNOWN_COMMAND"));
       break;
     case CommandError::InvalidArgument:
-      Serial.print(F("ERROR INVALID_ARGUMENT "));
+      printFieldWithSeparator(F("INVALID_ARGUMENT"));
       break;
     case CommandError::CommandTooLong:
-      Serial.print(F("ERROR COMMAND_TOO_LONG "));
+      printFieldWithSeparator(F("COMMAND_TOO_LONG"));
       break;
     }
 
@@ -107,8 +117,13 @@ namespace SerialCommands
 {
   const char *readCommand()
   {
-    const byte MAX_COMMAND_LENGTH = 31;
-    // Keep one extra command byte for the error and room for an optional '\r'.
+    using SerialProtocol::LINE_ENDING;
+    using SerialProtocol::MAX_COMMAND_LENGTH;
+    constexpr size_t endingLength = sizeof(LINE_ENDING) - 1;
+    static_assert(endingLength == 1 || endingLength == 2, "Use a one- or two-byte line ending");
+    constexpr char terminator = LINE_ENDING[endingLength - 1];
+
+    // Keep one extra command byte for the error and room for an optional line-ending prefix.
     static char buffer[MAX_COMMAND_LENGTH + 2];
     static byte length = 0;
 
@@ -119,15 +134,15 @@ namespace SerialCommands
       const char incoming = Serial.read();
 
       // Accumulate characters until the end of the line:
-      if (incoming != '\n')
+      if (incoming != terminator)
       {
         if (length < sizeof(buffer))
           buffer[length++] = incoming;
         continue;
       }
 
-      // Remove the optional carriage return:
-      if (length > 0 && buffer[length - 1] == '\r')
+      // Also accept the terminator alone, so both CRLF and LF work with the default settings.
+      if (endingLength == 2 && length > 0 && buffer[length - 1] == LINE_ENDING[0])
         --length;
 
       // Ignore empty commands:
@@ -152,7 +167,7 @@ namespace SerialCommands
   {
     const size_t length = strlen(name);
     return strncmp(command, name, length) == 0 &&
-           (command[length] == ' ' || command[length] == '\0');
+           (command[length] == SerialProtocol::FIELD_SEPARATOR || command[length] == '\0');
   }
 
   CommandType getCommandType(const char *command)
@@ -168,12 +183,12 @@ namespace SerialCommands
 
   bool hasArguments(const char *command)
   {
-    return strchr(command, ' ') != nullptr;
+    return strchr(command, SerialProtocol::FIELD_SEPARATOR) != nullptr;
   }
 
   bool getSlotIndex(const char *command, byte &slotIndex, byte numSlots)
   {
-    const char *separator = strchr(command, ' ');
+    const char *separator = strchr(command, SerialProtocol::FIELD_SEPARATOR);
     // Require a decimal digit first, since strtoul also accepts signs and whitespace.
     if (!separator || separator[1] < '0' || separator[1] > '9')
       return false;

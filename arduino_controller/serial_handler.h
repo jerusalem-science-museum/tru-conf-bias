@@ -3,6 +3,13 @@
 #include <Arduino.h>
 #include <MFRC522.h>
 
+namespace SerialProtocol
+{
+  constexpr char FIELD_SEPARATOR = ' ';
+  constexpr char LINE_ENDING[] = "\r\n";
+  constexpr byte MAX_COMMAND_LENGTH = 31;
+}
+
 /// Each call sends one complete line as defined in serial_protocol.json.
 namespace SerialEvents
 {
