@@ -148,14 +148,27 @@ namespace SerialCommands
     return nullptr;
   }
 
+  static bool matchesCommand(const char *command, const char *name)
+  {
+    const size_t length = strlen(name);
+    return strncmp(command, name, length) == 0 &&
+           (command[length] == ' ' || command[length] == '\0');
+  }
+
   CommandType getCommandType(const char *command)
   {
-    static const char release[] = "RELEASE";
-    const size_t length = sizeof(release) - 1;
-    if (strncmp(command, release, length) == 0 && (command[length] == ' ' || command[length] == '\0'))
-      return CommandType::RELEASE;
+    if (matchesCommand(command, "RELEASE_TILE"))
+      return CommandType::RELEASE_TILE;
+
+    if (matchesCommand(command, "RELEASE_ALL"))
+      return CommandType::RELEASE_ALL;
 
     return CommandType::UNKNOWN;
+  }
+
+  bool hasArguments(const char *command)
+  {
+    return strchr(command, ' ') != nullptr;
   }
 
   bool getSlotIndex(const char *command, byte &slotIndex, byte numSlots)

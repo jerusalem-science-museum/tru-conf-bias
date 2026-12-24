@@ -129,7 +129,7 @@ class ArduinoEventTests(unittest.TestCase):
             ("TAG_LOST", "1 04A10B7F"),
             ("RELEASE_BLOCKED", "1 04A10B7F"),
             ("UNKNOWN_COMMAND", '"EJECT 1"'),
-            ("INVALID_ARGUMENT", '"RELEASE 5"'),
+            ("INVALID_ARGUMENT", '"RELEASE_TILE 5"'),
             ("COMMAND_TOO_LONG", '"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"'),
         ]
         for error_type, details in cases:
@@ -157,11 +157,20 @@ class ArduinoCommandTests(unittest.TestCase):
         self.assertEqual(logs.records[0].levelno, logging.INFO)
         self.assertIn("TEST|2|café", logs.records[0].getMessage())
 
-    def test_send_command_without_fields_omits_separator(self):
+    def test_release_tile_sends_slot_index(self):
         port = Mock(spec=serial.Serial)
         arduino = ArduinoCommunicator(port)
 
         with self.assertLogs("experiment", level="INFO"):
-            arduino._send_command("TEST")
+            arduino.release_tile(1)
 
-        port.write.assert_called_once_with(b"TEST\r\n")
+        port.write.assert_called_once_with(b"RELEASE_TILE 1\r\n")
+
+    def test_release_all_tiles_omits_separator(self):
+        port = Mock(spec=serial.Serial)
+        arduino = ArduinoCommunicator(port)
+
+        with self.assertLogs("experiment", level="INFO"):
+            arduino.release_all_tiles()
+
+        port.write.assert_called_once_with(b"RELEASE_ALL\r\n")

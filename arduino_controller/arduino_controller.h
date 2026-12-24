@@ -144,13 +144,26 @@ void handleCommands()
 
   switch (SerialCommands::getCommandType(command))
   {
-  case SerialCommands::CommandType::RELEASE:
+  case SerialCommands::CommandType::RELEASE_TILE:
   {
     byte slotIndex;
     if (SerialCommands::getSlotIndex(command, slotIndex, NUM_SLOTS))
       tileSlots[slotIndex].releaseTile(millis());
     else
       SerialEvents::errorEvent(SerialEvents::CommandError::InvalidArgument, command);
+    break;
+  }
+  case SerialCommands::CommandType::RELEASE_ALL:
+  {
+    if (SerialCommands::hasArguments(command))
+    {
+      SerialEvents::errorEvent(SerialEvents::CommandError::InvalidArgument, command);
+      break;
+    }
+
+    const unsigned long now = millis();
+    for (TileSlot &slot : tileSlots)
+      slot.releaseTile(now);
     break;
   }
   case SerialCommands::CommandType::UNKNOWN:

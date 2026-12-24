@@ -64,17 +64,26 @@ class SerialEventsTests(unittest.TestCase):
             "BUTTON_PRESSED 4",
         ])
 
-    def test_release_targets_each_slot(self):
+    def test_release_tile_targets_each_slot(self):
         for index in (0, 1, 2):
             with self.subTest(slot=index):
-                self.assert_exchange(f"RELEASE {index}" + EOL, releases=[index])
+                self.assert_exchange(f"RELEASE_TILE {index}" + EOL, releases=[index])
+
+    def test_release_all_targets_every_slot_once(self):
+        self.assert_exchange("RELEASE_ALL" + EOL, releases=[0, 1, 2])
+
+    def test_release_all_rejects_arguments_and_trailing_spaces(self):
+        for command in ("RELEASE_ALL 1", "RELEASE_ALL "):
+            with self.subTest(command=command):
+                reply = f'ERROR INVALID_ARGUMENT "{command}"'
+                self.assert_exchange(command + EOL, replies=[reply])
 
     def test_command_error_examples(self):
         oversized = "X" * (MAX_COMMAND_BYTES + 1)
         cases = [
             ("EJECT 1", 'ERROR UNKNOWN_COMMAND "EJECT 1"'),
-            ("RELEASE 5", 'ERROR INVALID_ARGUMENT "RELEASE 5"'),
-            ('RELEASE "1"', r'ERROR INVALID_ARGUMENT "RELEASE \"1\""'),
+            ("RELEASE_TILE 5", 'ERROR INVALID_ARGUMENT "RELEASE_TILE 5"'),
+            ('RELEASE_TILE "1"', r'ERROR INVALID_ARGUMENT "RELEASE_TILE \"1\""'),
             (oversized, f'ERROR COMMAND_TOO_LONG "{oversized}"'),
         ]
         for command, reply in cases:
@@ -84,15 +93,17 @@ class SerialEventsTests(unittest.TestCase):
     def test_invalid_arguments_never_release_a_slot(self):
         invalid = ["", " ", "  1", " -1", " +1", " 1x", " 1 ", " 1 2", " 3", " 4294967296"]
         for suffix in invalid:
-            command = "RELEASE" + suffix
+            command = "RELEASE_TILE" + suffix
             with self.subTest(command=command):
                 reply = f'ERROR INVALID_ARGUMENT "{command}"'
                 self.assert_exchange(command + EOL, replies=[reply])
 
     def test_unknown_commands_echo_the_entire_quoted_line(self):
         cases = [
-            ("RELEASED 1", 'ERROR UNKNOWN_COMMAND "RELEASED 1"'),
-            ("release 1", 'ERROR UNKNOWN_COMMAND "release 1"'),
+            ("RELEASE 1", 'ERROR UNKNOWN_COMMAND "RELEASE 1"'),
+            ("RELEASE_ALLXYZ", 'ERROR UNKNOWN_COMMAND "RELEASE_ALLXYZ"'),
+            ("RELEASE_TILEX 1", 'ERROR UNKNOWN_COMMAND "RELEASE_TILEX 1"'),
+            ("release_tile 1", 'ERROR UNKNOWN_COMMAND "release_tile 1"'),
             ('EJECT  "a\\b"  ', r'ERROR UNKNOWN_COMMAND "EJECT  \"a\\b\"  "'),
             ("EJECT a\x01b", r'ERROR UNKNOWN_COMMAND "EJECT a\u0001b"'),
         ]
@@ -101,16 +112,16 @@ class SerialEventsTests(unittest.TestCase):
                 self.assert_exchange(command + EOL, replies=[reply])
 
     def test_partial_commands_wait_for_newline(self):
-        command = "RELEASE 1"
+        command = "RELEASE_TILE 1"
         self.assert_exchange(command, "\r")
         # Deliver one byte per call, including the two parts of CRLF.
         self.assert_exchange(*(command + EOL), releases=[1])
 
     def test_blank_and_queued_lines(self):
-        self.assert_exchange("\r\nRELEASE 2\r\n\nRELEASE 0\n", releases=[2, 0])
+        self.assert_exchange("\r\nRELEASE_TILE 2\r\n\nRELEASE_ALL\nRELEASE_TILE 0\n", releases=[2, 0, 1, 2, 0])
 
     def test_command_length_limit_and_recovery(self):
-        prefix = "RELEASE "
+        prefix = "RELEASE_TILE "
         exact = prefix + "1".zfill(MAX_COMMAND_BYTES - len(prefix))
         one_over = exact + "0"
         reply = f'ERROR COMMAND_TOO_LONG "{one_over}"'
@@ -126,6 +137,6 @@ class SerialEventsTests(unittest.TestCase):
         self.assert_exchange(oversized)
         reply = rf'ERROR COMMAND_TOO_LONG "{padding} \"a\\b\"\u0001"'
         self.assert_exchange(
-            oversized[:MAX_COMMAND_BYTES], oversized[MAX_COMMAND_BYTES:], "RELEASE 1\r\nRELEASE 2\r\n",
+            oversized[:MAX_COMMAND_BYTES], oversized[MAX_COMMAND_BYTES:], "RELEASE_TILE 1\r\nRELEASE_TILE 2\r\n",
             replies=[reply], releases=[2],
         )

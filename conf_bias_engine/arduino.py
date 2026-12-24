@@ -58,9 +58,13 @@ class ArduinoCommunicator:
             self._stop_requested.set()
             reader.join()
 
-    def release_magnet(self, slot_index: int) -> None:
-        """Release the magnet in the given slot."""
-        self._send_command("RELEASE", slot_index=slot_index)
+    def release_tile(self, slot_index: int) -> None:
+        """Turn off the magnet in the given slot to release the tile."""
+        self._send_command("RELEASE_TILE", slot_index=slot_index)
+
+    def release_all_tiles(self) -> None:
+        """Turn off the magnets in all slots to release all tiles."""
+        self._send_command("RELEASE_ALL")
 
     def _read_serial_lines(self) -> None:
         """Read on the worker thread until stopped or disconnected, then close the port."""

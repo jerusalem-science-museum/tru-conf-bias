@@ -30,7 +30,7 @@ namespace SerialEvents
 
 namespace SerialCommands
 {
-  enum class CommandType : byte { RELEASE, UNKNOWN };
+  enum class CommandType : byte { RELEASE_TILE, RELEASE_ALL, UNKNOWN };
 
   /// Read without blocking. Return nullptr for incomplete or rejected commands.
   /// A complete command remains valid until the next call.
@@ -38,6 +38,9 @@ namespace SerialCommands
 
   /// Identify the first word of a command without checking its arguments.
   CommandType getCommandType(const char *command);
+
+  /// A trailing separator also counts as an argument.
+  bool hasArguments(const char *command);
 
   /// Set slotIndex only if the command contains exactly one decimal argument in range.
   bool getSlotIndex(const char *command, byte &slotIndex, byte numSlots);

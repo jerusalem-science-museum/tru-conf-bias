@@ -25,6 +25,7 @@
   },
 
   "commands": {
-    "RELEASE": ["slot_index"]
+    "RELEASE_TILE": ["slot_index"],
+    "RELEASE_ALL": []
   }
 }
