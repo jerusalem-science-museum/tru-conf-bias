@@ -49,7 +49,7 @@ class ArduinoReadLoopTests(unittest.TestCase):
                 yield b"BUTTON_PRESSED 3"
             raise serial.SerialException("simulated disconnect")
 
-        def choose_rule(index):
+        def on_button_pressed(index):
             self.assertIs(current_thread(), main_thread())
             handled.append(index)
             if index == 0:
@@ -58,7 +58,7 @@ class ArduinoReadLoopTests(unittest.TestCase):
 
         self.port.readline.side_effect = incoming_chunks()
         self.port.close.side_effect = port_closed.set
-        self.arduino.set_choose_rule_callback(choose_rule)
+        self.arduino.set_on_button_pressed_callback(on_button_pressed)
         with self.assertLogs("experiment", level="WARNING") as logs:
             self.arduino.read_loop()
 
@@ -108,15 +108,18 @@ class ArduinoEventTests(unittest.TestCase):
     def test_events_call_registered_callbacks_and_log_tile_release(self):
         callbacks = Mock()
         self.arduino.set_reset_callback(callbacks.reset)
-        self.arduino.set_choose_rule_callback(callbacks.choose_rule)
-        self.arduino.set_check_tile_callback(callbacks.check_tile)
+        self.arduino.set_on_button_pressed_callback(callbacks.on_button_pressed)
+        self.arduino.set_on_tile_detected_callback(callbacks.on_tile_detected)
         with self.assertLogs("experiment", level="DEBUG") as logs:
             self.arduino._handle_event("RESET")
             self.arduino._handle_event("BUTTON_PRESSED 2")
             self.arduino._handle_event("TILE_DETECTED 1 04A10B7F")
             self.arduino._handle_event("TILE_RELEASED 1 04A10B7F")
 
-        self.assertEqual(callbacks.mock_calls, [call.reset(), call.choose_rule(2), call.check_tile(1, "04A10B7F")])
+        self.assertEqual(
+            callbacks.mock_calls,
+            [call.reset(), call.on_button_pressed(2), call.on_tile_detected(1, "04A10B7F")],
+        )
         self.assertEqual([record.levelno for record in logs.records], [logging.DEBUG] * 3 + [logging.INFO])
         self.assertIn("04A10B7F", logs.records[-1].getMessage())
         self.assertIn("slot 1", logs.records[-1].getMessage())
@@ -137,3 +140,28 @@ class ArduinoEventTests(unittest.TestCase):
                 message = logs.records[0].getMessage()
                 self.assertIn(error_type, message)
                 self.assertIn(details, message)
+
+
+class ArduinoCommandTests(unittest.TestCase):
+    def test_send_command_formats_logs_and_writes_command(self):
+        port = Mock(spec=serial.Serial)
+        arduino = ArduinoCommunicator(
+            port, encoding="utf-8", line_ending="\n", field_separator="|"
+        )
+
+        with self.assertLogs("experiment", level="INFO") as logs:
+            arduino._send_command("TEST", slot_index=2, label="café")
+
+        port.write.assert_called_once_with("TEST|2|café\n".encode("utf-8"))
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelno, logging.INFO)
+        self.assertIn("TEST|2|café", logs.records[0].getMessage())
+
+    def test_send_command_without_fields_omits_separator(self):
+        port = Mock(spec=serial.Serial)
+        arduino = ArduinoCommunicator(port)
+
+        with self.assertLogs("experiment", level="INFO"):
+            arduino._send_command("TEST")
+
+        port.write.assert_called_once_with(b"TEST\r\n")

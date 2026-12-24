@@ -21,32 +21,32 @@ class ArduinoCommunicator:
         self._logger = LOGGER
         self._stop_requested = Event()
         self._serial_encoding = encoding
-        self._serial_line_ending: bytes = line_ending.encode(encoding)
-        self._serial_field_separator: bytes = field_separator.encode(self._serial_encoding)
+        self._serial_line_ending = line_ending
+        self._serial_field_separator = field_separator
 
         self._events_queue: Queue[str | None] = Queue()
         self._reset_callback: Callable[[], None] | None = None
-        self._choose_rule_callback: Callable[[int], None] | None = None
-        self._check_tile_callback: Callable[[int, str], None] | None = None
+        self._on_button_pressed_callback: Callable[[int], None] | None = None
+        self._on_tile_detected_callback: Callable[[int, str], None] | None = None
 
     def set_reset_callback(self, callback: Callable[[], None]) -> None:
         """This callback is called when the reset button is pressed."""
         self._reset_callback = callback
 
-    def set_choose_rule_callback(self, callback: Callable[[int], None]) -> None:
+    def set_on_button_pressed_callback(self, callback: Callable[[int], None]) -> None:
         """
         This callback is called when a rule button is pressed.
         Takes the button's index as an argument and uses it to check if the selected rule is the correct rule of the experiment.
         """
-        self._choose_rule_callback = callback
+        self._on_button_pressed_callback = callback
 
-    def set_check_tile_callback(self, callback: Callable[[int, str], None]) -> None:
+    def set_on_tile_detected_callback(self, callback: Callable[[int, str], None]) -> None:
         """
         This callback is called when a tile is placed in a slot.
         Takes the slot index and tile RFID as arguments, and uses them to check if the tile fits the rule of the experiment
         and to indicate that on the correct slot.
         """
-        self._check_tile_callback = callback
+        self._on_tile_detected_callback = callback
 
     def read_loop(self) -> None:
         """Read serial data in the background and handle events on the calling thread."""
@@ -58,6 +58,10 @@ class ArduinoCommunicator:
             self._stop_requested.set()
             reader.join()
 
+    def release_magnet(self, slot_index: int) -> None:
+        """Release the magnet in the given slot."""
+        self._send_command("RELEASE", slot_index=slot_index)
+
     def _read_serial_lines(self) -> None:
         """Read on the worker thread until stopped or disconnected, then close the port."""
         pending = bytearray()
@@ -65,8 +69,8 @@ class ArduinoCommunicator:
             while not self._stop_requested.is_set():
                 chunk = self._ser.readline()
                 pending.extend(chunk)
-                if pending.endswith(self._serial_line_ending):
-                    raw_line = pending.removesuffix(self._serial_line_ending)
+                if pending.endswith(self._serial_line_ending.encode(self._serial_encoding)):
+                    raw_line = pending.removesuffix(self._serial_line_ending.encode(self._serial_encoding))
                 elif pending.endswith(b"\n"):  # a probably unnecesary fallback
                     raw_line = pending.removesuffix(b"\n")
                 else:
@@ -76,7 +80,7 @@ class ArduinoCommunicator:
                 try:
                     line = raw_line.decode(self._serial_encoding)
                 except UnicodeDecodeError:
-                    self._logger.warning("Invalid %s from Arduino: %r", self._serial_encoding, raw_line)
+                    self._logger.warning("Invalid %r from Arduino: %r", self._serial_encoding, raw_line)
                     continue
                 if line:
                     self._events_queue.put(line)
@@ -99,7 +103,7 @@ class ArduinoCommunicator:
             self._handle_event(event)
 
     def _handle_event(self, event: str) -> None:
-        parts = event.split(self._serial_field_separator.decode(self._serial_encoding))
+        parts = event.split(self._serial_field_separator)
         match parts[0]:
             case "RESET":
                 self._handle_reset()
@@ -131,13 +135,13 @@ class ArduinoCommunicator:
 
     def _handle_button_pressed(self, button_index: int) -> None:
         self._logger.debug("Arduino selection button %d pressed", button_index)
-        if self._choose_rule_callback is not None:
-            self._choose_rule_callback(button_index)
+        if self._on_button_pressed_callback is not None:
+            self._on_button_pressed_callback(button_index)
 
     def _handle_tile_detected(self, slot_index: int, uid: str) -> None:
         self._logger.debug("Arduino detected tile %s in slot %d", uid, slot_index)
-        if self._check_tile_callback is not None:
-            self._check_tile_callback(slot_index, uid)
+        if self._on_tile_detected_callback is not None:
+            self._on_tile_detected_callback(slot_index, uid)
 
     def _handle_tile_released(self, slot_index: int, uid: str) -> None:
         self._logger.info("Arduino released tile %s from slot %d", uid, slot_index)
@@ -146,4 +150,10 @@ class ArduinoCommunicator:
         self._logger.warning("Received error event from Arduino: ERROR %s: %s", error_type, error_info)
 
     def _send_command(self, command_name: str, **fields: int | str) -> None:
-        pass
+        command_message = command_name
+        for value in fields.values():
+            command_message += f"{self._serial_field_separator}{value}"
+
+        self._logger.info("Sending command to Arduino: %s", command_message)
+        command_message += self._serial_line_ending
+        self._ser.write(command_message.encode(self._serial_encoding))
