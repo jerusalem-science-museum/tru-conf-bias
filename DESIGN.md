@@ -2,15 +2,13 @@
 
 ## Where to resume
 
-**Next session — Round 6, display design.** Rounds 1–5 and the reset follow-up are complete. Continue the design interview using the grilling skill. Ask the next set of independent questions together, recommend an answer for each and wait for the owner's decisions. Record agreed decisions here. The serial change was the only implementation approved so far.
-
-The display is one physical screen behind four openings. Three show example images. The fourth changes from instructions to five choices aligned with physical buttons, then to the result. Hebrew, Arabic and English appear together. Start with the physical layout and calibration, then cover rendering, right-to-left text and how to keep the display responsive while Arduino events arrive. The graphics library and event loop are still open. [Main](conf_bias_engine/main.py) currently calls a blocking `ArduinoCommunicator.read_loop()` that dispatches callbacks on its calling thread.
+**Next — Stage 1 commit review.** The owner approved the Stage 1 specification and the name `experiment_content.py`. Implementation and [verification](IMPLEMENTATION_PLAN.md#stage-1-record) are complete. Wait for separate commit approval. Stage 2 will start with a design interview about content loading. The remaining Round 8 display questions are out of scope for now.
 
 | Checkpoint | Where things stand |
 | --- | --- |
 | Agreed design | Sections 5–6 describe the shared item and rule catalogs, immutable experiment definitions, per-play sessions and five states. The YAML examples, display, session logic and visitor timers are still design work. Section 4's controller arrangement is a proposal. |
-| Implemented | Commit `d1b985b` adds the full-release exchange in section 7. Python receives individual releases and the authoritative `ALL_SLOTS_CLEAR` signal. New magnet activations pause during a full release. |
-| Verified | All 24 tests passed, including simulated empty, partial and blocked releases. The Arduino Nano sketch compiled. The firmware has yet to be uploaded and tested on the physical exhibit. |
+| Implemented | [Stage 1](conf_bias_engine/experiment_content.py) defines the four frozen content classes, item membership and answer checks. Commit `d1b985b` adds the full-release exchange in section 7, including `ALL_SLOTS_CLEAR`. |
+| Verified | All 33 tests passed, including nine [content tests](conf_bias_engine/tests/test_experiment_content.py) and the existing serial and firmware simulations. The Arduino Nano sketch compiled in the earlier serial work. The firmware has yet to be uploaded and tested on the physical exhibit. |
 | Still open | Section 9 tracks deferred work. The slot lights need a command, `TAG_LOST` handling is undecided and the current 15-second per-slot firmware cutoff still needs the planned emergency release behavior. |
 
 The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) is in this repository. The original HTML demo, `מה הכלל_ (גרסת ניסיון) (2).html`, sits one directory above it in the local workspace. Section 3 records which prototype behaviors were adopted or deferred.
@@ -55,7 +53,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 
 | Question | Alternatives considered | Decision | Rationale and implications |
 | --- | --- | --- | --- |
-| Q1–2. How are physical copies represented? | Maintain a separate tile inventory or list the UIDs on each item. | Give each item zero or more UIDs. A digital-only item has an empty list. Confirmed in Round 3. | A replacement tag requires one edit. Multiple physical copies can share the same image, names and memberships. |
+| Q1–2. How are physical copies represented? | Maintain a separate tile inventory or list the UIDs on each item. | Give each item zero or more UIDs. A digital-only item has `rfid_uids: []` in YAML and an empty tuple in Python (Round 10). | A replacement tag requires one edit. Multiple physical copies can share the same image, names and memberships. |
 | Q3. Who defines membership? | Write matching UIDs into each experiment or associate items with a shared rule. | A rule lists the IDs of the items it accepts. Only the correct rule is evaluated. Confirmed in Round 3. | The same rule can be reused across experiments. Changing a shared rule changes every experiment that uses it as the answer. |
 | Q4. How is content authored? | Embed definitions in Python or read YAML files. | Use YAML. Round 3 settles the layout. | The project already reads YAML for application configuration. Content can change independently of the Python code. |
 | Q5. How are answers ordered? | Shuffle choices or preserve author order. | Keep the five options in the order supplied by the author. | Rendering and button handling must use the same ordered choices. |
@@ -70,10 +68,10 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Question | Alternatives considered | Decision | Rationale and implications |
 | --- | --- | --- | --- |
 | Q1. Which objects own the data? | Store matching UIDs per experiment or resolve a UID to an item and test it against a rule. | Adopt the shared item and rule model from Round 2. A session refers to one experiment definition. | Replacing a tag changes one item. Editing a rule affects every experiment that uses it. |
-| Q2. How should an unused membership list appear? | Omit the key or keep it with an empty value. | Every rule includes `members`. A display-only rule can leave the value blank. Its Python object gets an empty list. | All rule records have the same fields. Only the designated correct rule needs membership data to score tiles. |
+| Q2. How should an unused membership list appear? | Omit the key or keep it with an empty value. | Every rule includes `members`. A display-only rule can leave the value blank. | Round 10 revised the Python representation from an empty list to `frozenset()`. The YAML format is unchanged. |
 | Q3. Do two copies of an item count? | Count distinct item IDs or distinct physical tiles. | Two different UIDs for the same item count as two tests. | A visitor may choose either or both copies. A repeated reading of one UID is a different event. |
 | Q4. How are the files organized? | Combine all content or use shared catalogs and individual experiments. | Store `items.yaml`, `rules.yaml`, `experiments/` and `images/` under `content/`. | Adding a new experiment can reuse existing items, images and rules. |
-| Q5. How is trilingual text represented? | Repeat language fields across classes or share a value type. | Use a frozen `LocalizedText` data class with `he`, `ar` and `en` strings. | Item names, rules, instructions and result messages can use the same rendering interface. |
+| Q5. How is trilingual text represented? | Repeat language fields across classes or share a value type. | Use a frozen `LocalizedText` data class with `he`, `ar` and `en` strings. | Rule names use this type. Round 8 removes the separate item name. |
 | Q6. When is content loaded? | Load per session or once at startup. | Load the catalogs and definitions once and keep them in memory. | Restarting a round reuses the content. Restarting the application picks up file edits. |
 | Q7. What does an occupied slot retain? | Keep only the UID or also store its item and test result. | Retain the item, the exact UID and the boolean `fits` result. | A release or error event identifies the physical copy by slot and UID. The item and result remain available for display and testing. |
 
@@ -103,6 +101,59 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q5. How should the application start? | Go straight to `READY` or run the normal release sequence first. | Start in `RESETTING` and request `RELEASE_ALL`. | Python may have restarted while the Arduino was holding tiles from a previous session. |
 | Q6. What units do timers use? | Implicit units or explicit names. | Use seconds and the suffix `_seconds` for Python timeout settings. Defer `release_timeout_seconds` until communication failure handling is designed. | The firmware retains its millisecond constants. A delay alone cannot establish that release succeeded. |
 
+### Round 6 — Physical display layout and calibration
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. How are the openings arranged? | Follow the walkthrough or change the arrangement. | One screen behind three portrait example windows in a horizontal row and a wider window below. | The lower window shows instructions, choices and the result in turn. Final dimensions depend on the cabinet. |
+| Q2. How are windows positioned? | Pixels, percentages or millimeters. | Use absolute pixels from the top-left of the screen in its installed orientation. | Each window must align with a fixed opening. |
+| Q3. Where does the layout live? | Put dimensions in Python or in application settings. | Give each of the four windows an adjustable rectangle under `display` in `config.yaml`. | Installation adjustments apply to every experiment. Round 7 defines the fields. |
+| Q4. How are answer rows positioned? | Divide the space evenly or set each center separately. | Configure five independent vertical centers in pixels from the top of the lower window. | Each row can be aligned to its button after fabrication. Moving the window moves all five rows together. |
+| Q5. How are positions numbered? | Fixed physical order or order based on reading direction. | Examples run left to right from 0 to 2. Answer rows and buttons run top to bottom from 0 to 4 in all languages. | Round 7 defines how to represent the order and verify it at installation. |
+| Q6. Do we need a calibration mode? | Add a dedicated alignment screen now or revisit it later. | **Deferred.** | Installation checks can be designed separately. |
+| Q7. Do windows need extra margin settings? | Configure an inset for each window or adjust the visible area directly. | Omit extra margin settings for now. | Adjust the cutouts or the configured rectangles if the panel obscures content. |
+| Q8. Should examples include names? | Show illustrations alone or incorporate names. | Include names in each item's visual design. | Round 7 places the lettering in the artwork. |
+
+### Round 7 — Display settings, mapping and item artwork
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Which settings describe the layout? | Configure the physical areas and row positions or add more display settings now. | Use `example_windows`, `main_window` and `answer_row_centers` under `display`. | Section 4 gives the units and an example. |
+| Q2. Who sets resolution and orientation? | Python or the operating system. | Configure both in the Pi's operating system. Run the application full screen. | Recheck alignment after changing either setting. |
+| Q3. How does Python read the layout? | Pass raw YAML dictionaries around or follow the existing configuration pattern. | Use `ScreenArea` and `DisplayConfig` data classes and a `get_display_config()` loader. | The data classes are independent of the graphics library. |
+| Q4. How does a position identify its content? | Maintain a mapping table or use list indices directly. | Use the same index for each example and its window. Use the same index for each option, row center and button. | Moving a row leaves its rule assignment unchanged. |
+| Q5. When do we check the wiring? | At every startup or during installation. | Use the existing debug log at setup and after hardware changes. Correct any wiring errors, then align the rows visually. | Section 8 describes the procedure. No automatic startup check is needed. |
+| Q6. How do we verify the software mapping? | Rely on the installation check alone or add automated tests. | Plan development tests for all three example positions and all five answer indices. | These tests can check placement and selection without the cabinet. |
+| Q7. Where are item names drawn? | Draw labels in Python or include them in the image. | Prepare each item's artwork with its Hebrew, Arabic and English names. | The display shows the complete image. Round 8 removes the duplicate catalog field. |
+| Q8. How should artwork fit? | Adapt each image during play or prepare files to fit. | Create artwork at the intended aspect ratio and resolution. Adjust the files once if needed. | The current physical tiles are 70 × 130 mm (7:13). The actual screen areas determine the pixel dimensions for display. |
+
+### Round 8 — Item names and scope
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Does an item still need a localized name? | Keep a second copy of the names in YAML or rely on the finished artwork. | Remove `Item.name` and the `name` field from `items.yaml`. Keep `Rule.name` and `LocalizedText`. | Item IDs identify items for lookups and logs. The artwork supplies the three visible names. |
+| Q2–11. How should the main window present each state? | Deferred by the owner. | No new display decisions. | Continue with implementation planning. The behavior and mapping agreed in earlier rounds still apply. |
+
+### Round 9 — Implementation planning
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. How should the work be divided? | Design all implementation details up front or work through separately approved stages. | Adopt the [nine stages](IMPLEMENTATION_PLAN.md#roadmap). Review the complete design of each stage before approving its implementation. | The first four stages can be exercised without the cabinet. The hardware and display work meet in Stage 8. |
+| Q2. Where should progress be tracked? | Extend the design history or maintain a separate plan. | Keep stage specifications, progress, approvals and verification in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). | Link to shared decisions here so each has one authoritative description. |
+| Q3. How should work be committed? | Combine several stages or commit each verified stage separately. | Make one focused Git commit per verified stage after the owner approves the commit. | Each stage can be reviewed independently. |
+
+### Round 10 — Stage 1 content objects
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Where do the four classes live? | Group them in `domain.py` or `experiment_content.py`, or split them across modules. | Keep all four in [experiment_content.py](conf_bias_engine/experiment_content.py) with a matching test module. | The name identifies the authored content shared across plays. |
+| Q2. What does a loaded definition hold? | IDs or resolved objects. | Store the three `Item` objects and five `Rule` objects. The correct rule is the same object as its entry in the options. | Stage 2 resolves the IDs from YAML once. |
+| Q3–4. How is shared content kept immutable? | Freeze only the definition or also freeze its contents. | Use frozen data classes for all four types. Use tuples for UIDs, examples and options. | Ordered data stays in the authored order across sessions. |
+| Q5. How does a rule retain membership? | A list or an immutable set of item IDs. | Use `frozenset[str]`. | Membership ignores order and duplicates. This revises Round 3's in-memory representation. |
+| Q6. How is artwork identified? | A string or a path object. | Use a `Path` relative to `content/`. | Constructing an item requires no image or file access. |
+| Q7. Who checks an item? | The session or the rule. | `Rule.accepts(item)` checks the item's ID against the member IDs. | The rule needs no RFID or slot information. |
+| Q8. Who checks an answer? | The session or the definition. | `ExperimentDefinition.is_correct_answer(rule)` compares the supplied rule's ID with the correct rule's ID. | The session decides when to accept an answer and records the selection. The definition stays unchanged. |
+
 ## 4. Software architecture
 
 | Component | Agreed responsibility |
@@ -115,15 +166,44 @@ The session owns the logic of one play. It has no serial connection or display d
 
 **Proposal for discussion.** Keep orchestration in one place. For example, use `ConfBiasExperiment` to handle the communicator callbacks, pass recognized items to the session and apply the resulting light and screen changes. `Main` can keep its startup role. This would avoid adding another controller alongside `ConfBiasExperiment`.
 
+### Display layout — planned `config.yaml` section
+
+The operating system sets the display resolution and orientation. The application uses the full screen. All values below are illustrative pixels. Measure the installed openings and button positions before setting the final values.
+
+```yaml
+display:
+  example_windows:
+    - {x: 100, y: 200, width: 210, height: 390}
+    - {x: 350, y: 200, width: 210, height: 390}
+    - {x: 600, y: 200, width: 210, height: 390}
+  main_window: {x: 100, y: 600, width: 710, height: 500}
+  answer_row_centers: [100, 180, 260, 340, 420]
+```
+
+Following the pattern in [config.py](conf_bias_engine/utils/config.py), `get_display_config()` will return a `DisplayConfig` data class. Each `ScreenArea` has four integer fields. Its top-left corner is (`x`, `y`) measured from the screen's top-left corner, with `width` and `height` in pixels.
+
+| `DisplayConfig` field | Type | Interpretation |
+| --- | --- | --- |
+| `example_windows` | `list[ScreenArea]` | Three areas from left to right. Draw `examples[i]` in `example_windows[i]`. |
+| `main_window` | `ScreenArea` | The lower area shared by instructions, choices and results. |
+| `answer_row_centers` | `list[int]` | Five offsets measured down from the top of `main_window`. Center `options[i]` at screen coordinate `main_window.y + answer_row_centers[i]`. |
+
+In the Animals example, the second row displays Animals at screen y = 600 + 180 = 780. In `CHOOSING`, `BUTTON_PRESSED 1` selects `options[1]` regardless of that coordinate. Only the display needs the layout settings.
+
 ## 5. Domain model and content files
 
 ### Object relationships
 
 ```mermaid
 classDiagram
+    class LocalizedText {
+        he
+        ar
+        en
+    }
+
     class Item {
         id
-        name
         image
         rfid_uids
     }
@@ -132,6 +212,7 @@ classDiagram
         id
         name
         members
+        accepts(item) bool
     }
 
     class ExperimentDefinition {
@@ -139,6 +220,7 @@ classDiagram
         examples
         correct_rule
         options
+        is_correct_answer(rule) bool
     }
 
     class ExperimentSession {
@@ -147,20 +229,21 @@ classDiagram
         selected_rule
     }
 
-    Rule "*" --> "*" Item : members
+    Rule --> "1" LocalizedText : name
+    Rule "*" ..> "*" Item : member IDs
     ExperimentDefinition --> "3" Item : examples
     ExperimentDefinition --> "5" Rule : options
     ExperimentDefinition --> "1" Rule : correct rule
     ExperimentSession --> "1" ExperimentDefinition
 ```
 
-The correct rule is one of the five options. The two arrows to `Rule` show the order presented to the visitor and which choice scores as correct. A rule can include many items, and an item can belong to many rules.
+The solid arrows show object references. The correct rule is the same object as one of the five options. The dashed arrow represents membership by item ID. An item can belong to several rules. The four content classes are frozen. The session holds the changing state of one play and belongs to Stage 3.
 
 | Term | Meaning |
 | --- | --- |
-| `LocalizedText` | Frozen Python data class holding Hebrew (`he`), Arabic (`ar`) and English (`en`) strings. Both `name` fields in the diagram use this type. |
-| `Item` | One catalog entry with a stable ID, localized name, image and zero or more RFID UIDs. Each physical copy has its own UID. A digital-only item has no UIDs. |
-| `Rule` | A stable ID, localized name and a list of member item IDs. Membership can include digital examples and physical items. |
+| `LocalizedText` | Frozen Python data class holding Hebrew (`he`), Arabic (`ar`) and English (`en`) strings for a rule's `name`. |
+| `Item` | One catalog entry with a stable ID, a relative artwork path and a tuple of RFID UID strings. Each physical copy has its own UID. A digital-only item has an empty tuple. |
+| `Rule` | A stable ID, localized name and a frozen set of member item IDs. Membership can include digital examples and physical items. |
 | `ExperimentDefinition` | Reusable, immutable content for three examples, five ordered choices and one designated correct rule. |
 | `ExperimentSession` | One play of a definition. It holds the phase, three slot positions and the selected rule, if any. Each occupied slot retains the item, UID and `fits` result. |
 
@@ -194,36 +277,30 @@ The existing [config.yaml](config.yaml) keeps its `logging` and `arduino` sectio
 
 ### Item catalog — `content/items.yaml`
 
-Each top-level key is the item ID. Each record contains `name`, `image` and `rfid_uids`. Image paths are relative to `content/`. Quote every UID to keep leading zeros and preserve it as text. Each UID belongs to one item.
+Each top-level key is the item ID. The `image` path is relative to `content/` and points to finished artwork that includes all three names. Python does not overlay a second label. Quote every UID in `rfid_uids` to keep leading zeros and preserve it as text. Each UID belongs to one item.
 
 ```yaml
 eagle:
-  name: {he: "עיט", ar: "عقاب", en: "Eagle"}
   image: images/eagle.png
   rfid_uids: []
 
 owl:
-  name: {he: "ינשוף", ar: "بومة", en: "Owl"}
   image: images/owl.png
   rfid_uids: []
 
 dove:
-  name: {he: "יונה", ar: "حمامة", en: "Dove"}
   image: images/dove.png
   rfid_uids: []
 
 parrot:
-  name: {he: "תוכי", ar: "ببغاء", en: "Parrot"}
   image: images/parrot.png
   rfid_uids: ["00123456"]
 
 elephant:
-  name: {he: "פיל", ar: "فيل", en: "Elephant"}
   image: images/elephant.png
   rfid_uids: ["04A10B7F", "04B20C8E"]
 
 tree:
-  name: {he: "עץ", ar: "شجرة", en: "Tree"}
   image: images/tree.png
   rfid_uids: ["04C30D9F"]
 ```
@@ -261,11 +338,11 @@ things_in_nature:
   members:
 ```
 
-**Loading a blank membership list.** PyYAML's `safe_load` reads a bare `members:` as `None`. When constructing a `Rule`, convert that value to an empty list (`[]`). An explicit `members: []` already loads as an empty list. Both forms produce the same Python object state. Omitting the key is outside the agreed format.
+**Loading membership in Stage 2.** PyYAML's `safe_load` reads a bare `members:` as `None` and `members: []` as an empty list. The loader will supply `frozenset()` to `Rule` in both cases. For a populated list, it will supply a frozen set of the listed item IDs. Omitting the key is outside the agreed format.
 
 ### Experiment definition — `content/experiments/birds_and_animals.yaml`
 
-Each file defines one experiment. Its `id` identifies the definition. The three `examples` refer to item IDs in display order. The five `options` refer to rule IDs in button order. The `correct_rule` ID appears exactly once in `options`.
+Each file defines one experiment. Its `id` identifies the definition. The three `examples` list item IDs from left to right. The five `options` list rule IDs from the top button to the bottom button. The `correct_rule` ID appears exactly once in `options`.
 
 ```yaml
 id: birds_and_animals
@@ -285,11 +362,11 @@ options:
   - things_in_nature
 ```
 
-In this example the second button (index 1) selects `animals`. The definition contains no UIDs, copies of translated labels or mutable session data.
+In this example the second button (index 1) selects `animals`. The YAML file refers to catalog entries by ID. Once loaded, `definition.correct_rule` and `definition.options[1]` refer to the same `Rule` object. The definition holds no mutable session data.
 
 ### From a tag to a result
 
-At application startup, load all definitions and build a UID-to-item lookup from the shared catalog. During play, find the item for the detected UID and check whether its ID appears in the correct rule's members. A new session reuses the loaded content. Changes to YAML files take effect on the next application start.
+At application startup, load all definitions and build a UID-to-item lookup from the shared catalog. During play, find the item for the detected UID and call `definition.correct_rule.accepts(item)`. A new session reuses the loaded content. Changes to YAML files take effect on the next application start.
 
 | Example event | Lookup | Test against Animals | Effect |
 | --- | --- | --- | --- |
@@ -297,7 +374,7 @@ At application startup, load all definitions and build a UID-to-item lookup from
 | A tree is detected | `tree` | Nonmember | Red, count the test |
 | An unregistered tag is detected | Unknown | Skip | Release this slot, warn and keep the count |
 
-The session can compare the rule ID at the selected button position with the correct rule ID. It never needs to evaluate the four other rules or compare translated text.
+When the session accepts a button press, it selects `definition.options[button_index]` and calls `definition.is_correct_answer(selected_rule)`. Only the two rule IDs determine the result. Two rules can accept the same tested items and still be different answers.
 
 ## 6. Experiment lifecycle
 
@@ -406,23 +483,37 @@ The [Python communicator tests](conf_bias_engine/tests/test_arduino.py) cover ca
 | Place parrot, elephant and tree in different slot orders in the Animals example. | Green, green and red follow the respective tiles. All three count. Choices appear only after the third accepted test. |
 | Present an unknown UID, then a known nonmember. | The unknown tag is released and logged without consuming a test. The nonmember counts and lights red. |
 | Place both elephant copies in separate slots. | Both count. The slots refer to the same item and keep different UIDs. |
-| Load a display-only rule with a blank `members:` key. | The rule has an empty Python list and can appear in the ordered choices. |
+| Load a display-only rule with `members:` blank, then with `members: []`. | Both forms produce `frozenset()`. The rule accepts no items and can appear in the ordered choices. |
 | Test three birds, then choose Birds in the Animals experiment. | Only Animals scores as correct, even when every tested tile matched. |
-| Put the correct rule at different positions in the authored list. | The physical button associated with the displayed rule always selects that rule. |
+| Automated test. Supply three distinct examples and check all three draw positions. | Window 0 shows the first example, window 1 the second and window 2 the third. Reordering the examples changes the artwork accordingly. |
+| Automated test. Use uneven row spacing and a nonzero main window origin. Exercise indices 0–4 in separate sessions, varying the position of the correct rule. | Each row appears at its configured center. Each button selects the rule displayed beside it and scores correctly. |
 | Press another answer button after scoring. | The recorded choice stays unchanged. |
 | Restart with only one experiment available. | The old tiles are released. The same definition starts a new session without any previous tests or answer. |
 | Reach the emergency hold limit. | All magnets switch off. Python logs the distinct error, clears indicators and enters `RESETTING` while the tiles are released. |
-| Inspect the installed display. | The three example images fit the physical windows. All five trilingual answer rows align with their buttons. |
+| Inspect the installed display with the Animals example. | Eagle, owl and dove appear from left to right. Each illustration and its names fit the opening. The five trilingual rows line up with buttons 0–4 from top to bottom. |
+| Adjust one row's vertical center after fabrication. | Only that row moves. Its rule and button assignment stay the same. |
+
+### Installation check for button order and alignment
+
+Perform this check at setup and after hardware changes. It is separate from the automated tests.
+
+1. With Python connected to the Arduino and `DEBUG` logging enabled, press and release each answer button individually from top to bottom.
+2. Check the [communicator](conf_bias_engine/arduino.py) log for `Arduino selection button N pressed` with indices 0, 1, 2, 3 and 4 in order. The firmware assigns A0 through A4 in that order. A5 is the separate restart button.
+3. Correct any wiring mismatch and repeat the check. Once the order is correct, run a known experiment through to `CHOOSING`.
+4. Check each row against its physical button. Adjust `answer_row_centers` as needed and recheck the alignment.
 
 ## 9. Open questions and future work
 
 ### Remaining design branches
 
 - **Lifecycle** — keep `TAG_LOST` open for later discussion. Address a missing final `ALL_SLOTS_CLEAR` event alongside communication failures.
-- **Display and I/O** — screen geometry, rendering library, light commands and fault handling.
+- **Display** — main window details from Round 8 are deferred. Trilingual text rendering, the graphics library and integration with the event loop remain open.
+- **Hardware I/O** — light commands and fault handling.
 - **Application structure** — Python interfaces, event processing, simulation and deployment.
 
 ### Deferred features
+
+Revisit a dedicated display calibration mode in a later phase.
 
 Test the first demo before deciding whether ordinary resets need a progress message. In a later phase, a blocked release should prompt the visitor to clear the affected slot. Continue automatically when it clears.
 

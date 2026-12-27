@@ -3,3 +3,5 @@
 # [] implement sending commands from the ArduinoCommunicator class.
 
 # [] implement the experiment.py file to run the experiment with the ArduinoCommunicator class.
+
+# [] maybe a RESET event should reset the rfid readers using their reset pins?
