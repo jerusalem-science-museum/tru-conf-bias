@@ -1,3 +1,5 @@
+content_dir: "content"
+
 logging:
   level: DEBUG # Options: DEBUG, INFO, WARNING, ERROR, CRITICAL
   output: BOTH # Options: STDOUT, FILE, BOTH

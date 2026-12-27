@@ -2,13 +2,13 @@
 
 ## Where to resume
 
-**Next — Stage 1 commit review.** The owner approved the Stage 1 specification and the name `experiment_content.py`. Implementation and [verification](IMPLEMENTATION_PLAN.md#stage-1-record) are complete. Wait for separate commit approval. Stage 2 will start with a design interview about content loading. The remaining Round 8 display questions are out of scope for now.
+**Current — Stage 2 implemented and verified.** The [Stage 2 record](IMPLEMENTATION_PLAN.md#stage-2-record) covers content loading and verification. The owner will commit the changes. Resume with Stage 3 design using the grilling skill. Review the session behavior in section 6 and agree on the `ExperimentSession` interface and tests before implementation.
 
 | Checkpoint | Where things stand |
 | --- | --- |
-| Agreed design | Sections 5–6 describe the shared item and rule catalogs, immutable experiment definitions, per-play sessions and five states. The YAML examples, display, session logic and visitor timers are still design work. Section 4's controller arrangement is a proposal. |
-| Implemented | [Stage 1](conf_bias_engine/experiment_content.py) defines the four frozen content classes, item membership and answer checks. Commit `d1b985b` adds the full-release exchange in section 7, including `ALL_SLOTS_CLEAR`. |
-| Verified | All 33 tests passed, including nine [content tests](conf_bias_engine/tests/test_experiment_content.py) and the existing serial and firmware simulations. The Arduino Nano sketch compiled in the earlier serial work. The firmware has yet to be uploaded and tested on the physical exhibit. |
+| Agreed design | Sections 5–6 describe the shared catalogs, immutable experiment definitions, per-play sessions and five states. Session logic, visitor timers and display implementation remain for later stages. Section 4's controller arrangement is a proposal. |
+| Implemented | The [content model](conf_bias_engine/experiment_content.py) handles rule membership and scoring. The [loader](conf_bias_engine/content_loader.py) reads the YAML files and builds read-only name and UID lookups. Application startup is unchanged. Commit `d1b985b` adds the full-release exchange in section 7, including `ALL_SLOTS_CLEAR`. |
+| Verified | All 52 tests passed, including 28 content and configuration tests and 24 serial and firmware tests. The starter content also loaded from outside the repository. The Arduino Nano sketch compiled in the earlier serial work. The firmware has yet to be uploaded and tested on the physical exhibit. |
 | Still open | Section 9 tracks deferred work. The slot lights need a command, `TAG_LOST` handling is undecided and the current 15-second per-slot firmware cutoff still needs the planned emergency release behavior. |
 
 The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) is in this repository. The original HTML demo, `מה הכלל_ (גרסת ניסיון) (2).html`, sits one directory above it in the local workspace. Section 3 records which prototype behaviors were adopted or deferred.
@@ -60,7 +60,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q6. What happens to unknown tags? | Treat every unfamiliar UID as a negative result or reject it. | Log a warning, request release of that slot and leave the test count unchanged. | An unknown UID says nothing about whether the item fits. A recognized nonmember still counts and lights red. |
 | Q7. What survives restart? | Reset individual fields or replace the session. | Load immutable experiment definitions once. Create a new session for each play. | Even if the same experiment is picked twice, previous placements and the previous answer cannot carry over. |
 | Q8. What belongs in the session? | Let the session drive devices or keep it independent of I/O. | Keep the session independent of the Arduino and display. The simplest way to coordinate them is still open. | Tests can run a round without hardware. Coordination should fit the existing program without unnecessary layers. |
-| Q9. When is content checked? | Run a validator at startup or consider a separate authoring tool. | No runtime verification of experiment definitions. Revisit an optional standalone checker once the YAML format is settled. | The application loads authored content. Recognizing unknown tags during play is a separate responsibility. |
+| Q9. When is content checked? | Run a validator at startup or consider a separate authoring tool. | Defer a general validator. Revisit an optional standalone checker once the YAML format is settled. | Round 11 adds specific fatal loading errors and UID checks. Recognizing an unknown tag during play remains a separate responsibility. |
 | Q10. How is the next experiment chosen? | Exclude the previous experiment or draw from the whole pool. | Choose randomly from the full pool, allowing repeats. | This works with one experiment. Revisit repetition once several definitions exist. |
 
 ### Round 3 — Domain model and content files
@@ -68,7 +68,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Question | Alternatives considered | Decision | Rationale and implications |
 | --- | --- | --- | --- |
 | Q1. Which objects own the data? | Store matching UIDs per experiment or resolve a UID to an item and test it against a rule. | Adopt the shared item and rule model from Round 2. A session refers to one experiment definition. | Replacing a tag changes one item. Editing a rule affects every experiment that uses it. |
-| Q2. How should an unused membership list appear? | Omit the key or keep it with an empty value. | Every rule includes `members`. A display-only rule can leave the value blank. | Round 10 revised the Python representation from an empty list to `frozenset()`. The YAML format is unchanged. |
+| Q2. How should an unused membership list appear? | Omit the key or keep it with an empty value. | Every rule includes `members`. Round 3 originally allowed a blank value. | Round 10 chose `frozenset()` for Python. The Stage 2 review tightened the YAML format to require `members: []` for rules with no members. |
 | Q3. Do two copies of an item count? | Count distinct item IDs or distinct physical tiles. | Two different UIDs for the same item count as two tests. | A visitor may choose either or both copies. A repeated reading of one UID is a different event. |
 | Q4. How are the files organized? | Combine all content or use shared catalogs and individual experiments. | Store `items.yaml`, `rules.yaml`, `experiments/` and `images/` under `content/`. | Adding a new experiment can reuse existing items, images and rules. |
 | Q5. How is trilingual text represented? | Repeat language fields across classes or share a value type. | Use a frozen `LocalizedText` data class with `he`, `ar` and `en` strings. | Rule names use this type. Round 8 removes the separate item name. |
@@ -154,6 +154,31 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q7. Who checks an item? | The session or the rule. | `Rule.accepts(item)` checks the item's ID against the member IDs. | The rule needs no RFID or slot information. |
 | Q8. Who checks an answer? | The session or the definition. | `ExperimentDefinition.is_correct_answer(rule)` compares the supplied rule's ID with the correct rule's ID. | The session decides when to accept an answer and records the selection. The definition stays unchanged. |
 
+### Round 11 — Content loading
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. How is content loaded? | A loader class or functions. | Use a public `load_content` function and focused helpers in `content_loader.py`. | Loading runs once at startup. The loaded data outlives the loader. |
+| Q2. What does the loader return? | Only experiments and the UID lookup, or all four collections. | Return one frozen `ExperimentContent` data class holding the item catalog, rule catalog, experiment tuple and UID lookup. | Lookups and definitions share the same item and rule objects. |
+| Q3. How is the content directory found? | A default in Python or a setting in `config.yaml`. | Round 12 chose a top-level `content_dir` setting. | Both machines can use the same relative path. |
+| Q4. Which experiments are loaded? | An explicit list or directory discovery. | Load all `.yaml` files directly in `experiments/`, sorted by filename. Use the key declared inside each experiment file for its identity. | The order is reproducible. Random selection remains a later responsibility. |
+| Q5. Which content ships in Stage 2? | Test data only or starter files in the repository. | Include the Animals example, both catalogs and the illustrative UIDs. The owner will add more files and artwork later. | The loader stores paths without opening images. |
+| Q6. What happens on a load failure? | Skip broken content or stop startup. | Log a descriptive error and stop the program if loading fails. Never return a partial collection. | A missing file, malformed YAML, unresolved experiment reference or empty experiment pool must be visible to the operator. |
+| Q7–8. What if a UID is ambiguous or loses its original spelling? | Overwrite or convert values, or report the source error. | Treat a UID assigned to different items and a non-string UID as fatal loading errors. | Name both items in a conflict. Tell authors to quote UIDs so YAML preserves leading zeros. |
+| Q9. When is the loader connected to the application? | Wire it into startup now or defer integration. | Stage 2 keeps loading independent of `Main` and the Arduino. | Test the loader without opening a serial port or initializing the exhibit logger. |
+
+### Round 12 — Content names, paths and errors
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. How do we distinguish authored names, translated text and RFID tags? | Keep Stage 1's `id` fields or rename them consistently. | Use `name` for the stable key of each item, rule and experiment. Use `Rule.text` for translations. Apply the change to Python, YAML, lookups and tests. | A name identifies content. A UID identifies a physical copy. The artwork still contains the visible item labels. |
+| Q2. Where does the content path belong? | Nested settings or a single top-level value. | Set `content_dir: "content"` in `config.yaml`. Allow an absolute path or resolve a relative path from the configuration file's directory. | One setting works on Windows and the Pi. |
+| Q3–4. Who locates the files? | Rely on the working directory or anchor configuration in the project. | Locate `config.yaml` from `utils/config.py`. Pass the result of `get_content_dir()` explicitly to `load_content(content_dir)`. | Tests can choose a directory without modifying application settings. |
+| Q5–6. Where do the catalogs live? | Expose mutable dictionaries or publish read-only lookups. | Define frozen `ExperimentContent` in `experiment_content.py`. Use `Mapping` annotations and `MappingProxyType` views of the three dictionaries. Keep experiments in a tuple. | Callers can look up shared objects without replacing entries. |
+| Q7. Who reports a failed load? | Exit from the loader or leave process control to startup. | The loader logs one descriptive error using the `experiment` logger and raises `ContentLoadError`. When integrated, startup catches it and exits with a nonzero status. | Stage 2 can test failure behavior independently of `Main`, the serial port and logging setup. |
+| Q8. What if a rule names an unknown item? | Accept all member strings or resolve each against the item catalog. | Treat an unknown member as a fatal loading error. | A typo must not silently change which tiles fit. |
+| Q9. What content do tests use? | Depend on the installed catalog or create temporary directories. | Use temporary YAML files for automated tests and check the starter content separately. | Authors can change exhibit content without breaking the automated tests. |
+
 ## 4. Software architecture
 
 | Component | Agreed responsibility |
@@ -192,6 +217,8 @@ In the Animals example, the second row displays Animals at screen y = 600 + 180 
 
 ## 5. Domain model and content files
 
+**Stage 2 terminology.** A stable `name` such as `elephant` identifies a catalog entry. Two tiles can share that name while having distinct RFID UIDs. `Item.name` replaces the Stage 1 string key `Item.id`. The trilingual item label removed in Round 8 remains part of the artwork. Each rule's translated wording moves from `Rule.name` to `Rule.text`.
+
 ### Object relationships
 
 ```mermaid
@@ -203,24 +230,31 @@ classDiagram
     }
 
     class Item {
-        id
+        name
         image
         rfid_uids
     }
 
     class Rule {
-        id
         name
+        text
         members
         accepts(item) bool
     }
 
     class ExperimentDefinition {
-        id
+        name
         examples
         correct_rule
         options
         is_correct_answer(rule) bool
+    }
+
+    class ExperimentContent {
+        items_by_name
+        rules_by_name
+        experiments
+        items_by_uid
     }
 
     class ExperimentSession {
@@ -229,27 +263,39 @@ classDiagram
         selected_rule
     }
 
-    Rule --> "1" LocalizedText : name
-    Rule "*" ..> "*" Item : member IDs
+    ExperimentContent --> "*" Item : by name or UID
+    ExperimentContent --> "*" Rule : by name
+    ExperimentContent --> "1..*" ExperimentDefinition : experiments
+    Rule --> "1" LocalizedText : text
+    Rule "*" ..> "*" Item : member names
     ExperimentDefinition --> "3" Item : examples
     ExperimentDefinition --> "5" Rule : options
     ExperimentDefinition --> "1" Rule : correct rule
     ExperimentSession --> "1" ExperimentDefinition
 ```
 
-The solid arrows show object references. The correct rule is the same object as one of the five options. The dashed arrow represents membership by item ID. An item can belong to several rules. The four content classes are frozen. The session holds the changing state of one play and belongs to Stage 3.
+The solid arrows show object references. The correct rule is the same object as one of the five options. The dashed arrow represents membership by item name. An item can belong to several rules. The five content classes are frozen. The session holds the changing state of one play and belongs to Stage 3.
 
 | Term | Meaning |
 | --- | --- |
-| `LocalizedText` | Frozen Python data class holding Hebrew (`he`), Arabic (`ar`) and English (`en`) strings for a rule's `name`. |
-| `Item` | One catalog entry with a stable ID, a relative artwork path and a tuple of RFID UID strings. Each physical copy has its own UID. A digital-only item has an empty tuple. |
-| `Rule` | A stable ID, localized name and a frozen set of member item IDs. Membership can include digital examples and physical items. |
-| `ExperimentDefinition` | Reusable, immutable content for three examples, five ordered choices and one designated correct rule. |
+| `LocalizedText` | Hebrew (`he`), Arabic (`ar`) and English (`en`) strings for a rule's `text`. |
+| `Item` | A stable name, a relative artwork path and a tuple of RFID UID strings. Each physical copy has its own UID. A digital-only item has an empty tuple. |
+| `Rule` | A stable name, translated text and a frozen set of member item names. Membership can include digital examples and physical items. |
+| `ExperimentDefinition` | A named experiment with three examples, five ordered choices and one designated correct rule. |
+| `ExperimentContent` | All loaded definitions, items and rules. Both UID and name lookups return references to the same catalog items. |
 | `ExperimentSession` | One play of a definition. It holds the phase, three slot positions and the selected rule, if any. Each occupied slot retains the item, UID and `fits` result. |
 
 ### Files and folders
 
-The planned `content/` directory sits at the repository root. The tree shows the relevant existing files alongside the planned content. The second experiment filename illustrates how the collection can grow.
+[config.yaml](config.yaml) defines the content directory alongside `logging` and `arduino`.
+
+```yaml
+content_dir: "content"
+```
+
+This value locates `content/` beside `config.yaml`, regardless of where Python starts. An absolute path selects a different location. All catalog filenames and image paths are relative to that content directory.
+
+Stage 2 supplies the [item catalog](content/items.yaml), [rule catalog](content/rules.yaml) and [Animals experiment](content/experiments/birds_and_animals.yaml). The tree shows the default location. The second experiment and image files illustrate future additions.
 
 ```text
 tru-conf-bias/
@@ -273,11 +319,13 @@ tru-conf-bias/
         └── tree.png
 ```
 
-The existing [config.yaml](config.yaml) keeps its `logging` and `arduino` sections for application settings. The three content examples below form one small, consistent Animals experiment. Their UIDs, image filenames and translations are illustrative.
+The three content examples below form one small, consistent Animals experiment. Their UIDs, image filenames and translations are illustrative.
+
+Use square brackets for all lists in the content files. Put each entry on its own line with a trailing comma, including the last entry. Write empty lists as `[]`.
 
 ### Item catalog — `content/items.yaml`
 
-Each top-level key is the item ID. The `image` path is relative to `content/` and points to finished artwork that includes all three names. Python does not overlay a second label. Quote every UID in `rfid_uids` to keep leading zeros and preserve it as text. Each UID belongs to one item.
+Each top-level key supplies `Item.name`. The `image` path points to artwork that includes all three visible labels. Python does not overlay a second label. Quote every UID in `rfid_uids` to keep leading zeros and preserve it as text. Each UID belongs to one item.
 
 ```yaml
 eagle:
@@ -294,79 +342,106 @@ dove:
 
 parrot:
   image: images/parrot.png
-  rfid_uids: ["00123456"]
+  rfid_uids: [
+    "00123456",
+  ]
 
 elephant:
   image: images/elephant.png
-  rfid_uids: ["04A10B7F", "04B20C8E"]
+  rfid_uids: [
+    "04A10B7F",
+    "04B20C8E",
+  ]
 
 tree:
   image: images/tree.png
-  rfid_uids: ["04C30D9F"]
+  rfid_uids: [
+    "04C30D9F",
+  ]
 ```
 
 The three starting examples are digital-only. The elephant has two physical copies. To replace the tag on either copy, change just its UID here.
 
 ### Rule catalog — `content/rules.yaml`
 
-Each top-level key is a rule ID. Every rule has a localized `name` and a `members` key. List item IDs under `members`. A rule used only as a displayed alternative may leave the key blank, as `things_in_nature` does here.
+Each top-level key supplies `Rule.name`. Every rule has localized `text` and a `members` key. List item names under `members`. For a display-only rule with no members, use `members: []` as in `things_in_nature`.
 
 ```yaml
 birds:
-  name: {he: "ציפורים", ar: "الطيور", en: "Birds"}
-  members: [eagle, owl, dove, parrot]
+  text: {he: "ציפורים", ar: "الطيور", en: "Birds"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+  ]
 
 animals:
-  name: {he: "בעלי חיים", ar: "الحيوانات", en: "Animals"}
-  members:
-    - eagle
-    - owl
-    - dove
-    - parrot
-    - elephant
+  text: {he: "בעלי חיים", ar: "الحيوانات", en: "Animals"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+    elephant,
+  ]
 
 living_things:
-  name: {he: "יצורים חיים", ar: "الكائنات الحية", en: "Living things"}
-  members: [eagle, owl, dove, parrot, elephant, tree]
+  text: {he: "יצורים חיים", ar: "الكائنات الحية", en: "Living things"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+    elephant,
+    tree,
+  ]
 
 flying_things:
-  name: {he: "דברים שעפים", ar: "أشياء تطير", en: "Things that fly"}
-  members: [eagle, owl, dove, parrot]
+  text: {he: "דברים שעפים", ar: "أشياء تطير", en: "Things that fly"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+  ]
 
 things_in_nature:
-  name: {he: "דברים בטבע", ar: "أشياء في الطبيعة", en: "Things in nature"}
-  members:
+  text: {he: "דברים בטבע", ar: "أشياء في الطبيعة", en: "Things in nature"}
+  members: []
 ```
 
-**Loading membership in Stage 2.** PyYAML's `safe_load` reads a bare `members:` as `None` and `members: []` as an empty list. The loader will supply `frozenset()` to `Rule` in both cases. For a populated list, it will supply a frozen set of the listed item IDs. Omitting the key is outside the agreed format.
+**Loading membership in Stage 2.** Every rule must supply a list. The loader converts `members: []` to `frozenset()` and checks each name in a populated list against the item catalog before freezing the set. A missing key, a blank value, `null` or any other non-list value raises `ContentLoadError`.
 
 ### Experiment definition — `content/experiments/birds_and_animals.yaml`
 
-Each file defines one experiment. Its `id` identifies the definition. The three `examples` list item IDs from left to right. The five `options` list rule IDs from the top button to the bottom button. The `correct_rule` ID appears exactly once in `options`.
+Each file defines one experiment. Its `name` identifies the definition. The three `examples` list item names from left to right. The five `options` list rule names from the top button to the bottom button. The `correct_rule` name appears exactly once in `options`.
 
 ```yaml
-id: birds_and_animals
+name: birds_and_animals
 
-examples:
-  - eagle
-  - owl
-  - dove
+examples: [
+  eagle,
+  owl,
+  dove,
+]
 
 correct_rule: animals
 
-options:
-  - birds
-  - animals
-  - living_things
-  - flying_things
-  - things_in_nature
+options: [
+  birds,
+  animals,
+  living_things,
+  flying_things,
+  things_in_nature,
+]
 ```
 
-In this example the second button (index 1) selects `animals`. The YAML file refers to catalog entries by ID. Once loaded, `definition.correct_rule` and `definition.options[1]` refer to the same `Rule` object. The definition holds no mutable session data.
+In this example the second button (index 1) selects `animals`. The YAML file refers to catalog entries by name. Once loaded, `definition.correct_rule`, `definition.options[1]` and `content.rules_by_name["animals"]` refer to the same `Rule` object. The definition holds no mutable session data.
 
 ### From a tag to a result
 
-At application startup, load all definitions and build a UID-to-item lookup from the shared catalog. During play, find the item for the detected UID and call `definition.correct_rule.accepts(item)`. A new session reuses the loaded content. Changes to YAML files take effect on the next application start.
+At application startup, load all definitions and build a UID-to-item lookup from the shared catalog. If loading fails, log the cause and stop startup. During play, find the item for the detected UID and call `definition.correct_rule.accepts(item)`. A new session reuses the loaded content. Changes to YAML files take effect on the next application start.
 
 | Example event | Lookup | Test against Animals | Effect |
 | --- | --- | --- | --- |
@@ -374,7 +449,7 @@ At application startup, load all definitions and build a UID-to-item lookup from
 | A tree is detected | `tree` | Nonmember | Red, count the test |
 | An unregistered tag is detected | Unknown | Skip | Release this slot, warn and keep the count |
 
-When the session accepts a button press, it selects `definition.options[button_index]` and calls `definition.is_correct_answer(selected_rule)`. Only the two rule IDs determine the result. Two rules can accept the same tested items and still be different answers.
+When the session accepts a button press, it selects `definition.options[button_index]` and calls `definition.is_correct_answer(selected_rule)`. Only the two stable rule names determine the result. Two rules can accept the same tested items and still be different answers.
 
 ## 6. Experiment lifecycle
 
@@ -483,7 +558,7 @@ The [Python communicator tests](conf_bias_engine/tests/test_arduino.py) cover ca
 | Place parrot, elephant and tree in different slot orders in the Animals example. | Green, green and red follow the respective tiles. All three count. Choices appear only after the third accepted test. |
 | Present an unknown UID, then a known nonmember. | The unknown tag is released and logged without consuming a test. The nonmember counts and lights red. |
 | Place both elephant copies in separate slots. | Both count. The slots refer to the same item and keep different UIDs. |
-| Load a display-only rule with `members:` blank, then with `members: []`. | Both forms produce `frozenset()`. The rule accepts no items and can appear in the ordered choices. |
+| Load a display-only rule with `members: []`, then try a blank value, `null` and an omitted key. | The empty list produces `frozenset()`. The rule accepts no items and can appear in the ordered choices. Each invalid case produces one logged error and raises `ContentLoadError`. |
 | Test three birds, then choose Birds in the Animals experiment. | Only Animals scores as correct, even when every tested tile matched. |
 | Automated test. Supply three distinct examples and check all three draw positions. | Window 0 shows the first example, window 1 the second and window 2 the third. Reordering the examples changes the artwork accordingly. |
 | Automated test. Use uneven row spacing and a nonzero main window origin. Exercise indices 0–4 in separate sessions, varying the position of the correct rule. | Each row appears at its configured center. Each button selects the rule displayed beside it and scores correctly. |

@@ -1,6 +1,6 @@
 # What's the Rule? Implementation plan
 
-**Current position — Stage 1 verified.** The [content classes and tests](#stage-1-design) are implemented. All 33 tests passed. [Commit approval](#stage-1-record) is pending. Stage 2 has not started.
+**Current position — [Stage 2 implemented and verified](#stage-2-record).** The owner will commit this stage. Next, define the Stage 3 experiment session and agree on its interface, behavior and verification plan before implementation.
 
 [DESIGN.md](DESIGN.md) describes how the exhibit should behave. This plan records how each stage will be built, what the owner has approved and what has been verified.
 
@@ -8,8 +8,8 @@
 
 | Stage | Scope | Evidence needed to complete the stage | Status |
 | --- | --- | --- | --- |
-| 1. Domain objects | Define `LocalizedText`, `Item`, `Rule` and `ExperimentDefinition`. | Construct the Animals experiment in Python and test its relationships without files or devices. | Verified, awaiting commit approval |
-| 2. Content loading | Load shared catalogs and experiment YAML, resolve references and build the UID lookup. | Load the [Animals example](DESIGN.md#5-domain-model-and-content-files). Resolve both elephant UIDs to one item, handle blank rule membership and preserve authored order. | Planned |
+| 1. Domain objects | Define `LocalizedText`, `Item`, `Rule` and `ExperimentDefinition`. | Construct the Animals experiment in Python and test its relationships without files or devices. | Complete, `cca3ed3` |
+| 2. Content loading | Load shared catalogs and experiment YAML, resolve references and build the UID lookup. | Load the [Animals example](DESIGN.md#5-domain-model-and-content-files). Resolve both elephant UIDs to one item, require explicit membership lists and preserve authored order. | Verified, awaiting owner commit |
 | 3. Experiment session | Implement a single play, its slot records, accepted tests, state transitions, answer selection and scoring. | Exercise correct and incorrect rounds, repeated detections and two physical copies in automated tests without hardware, a display or real-time waits. | Planned |
 | 4. Controller and lifecycle | Coordinate startup, random experiment selection, timers, device events, display requests, restart and reset. | Run consecutive simulated rounds with controlled time. Check inactivity, result expiry and restart. A new session must wait for `ALL_SLOTS_CLEAR`. | Planned |
 | 5. Arduino communication and hardware protection | Settle the serial error protocol, lost tags, emergency release, missing confirmations and recovery. | Exercise normal and failing exchanges in Python and the firmware simulation. Verify the timeout cause, full release and final confirmation. | Planned |
@@ -30,6 +30,8 @@ Stages 1–4 build on one another. After Stage 4, the hardware work in Stages 5�
 6. **Review and commit.** Present the verified changes for commit approval. Once approved, make one focused commit for the stage. Record the commit reference and carry any outstanding work into the appropriate stage.
 
 ## Stage 1 design
+
+This section records the API committed in `cca3ed3`. See the [Stage 2 specification](#stage-2-design) for the agreed field renames and the additional content class.
 
 **Goal.** Represent the [Animals experiment](DESIGN.md#5-domain-model-and-content-files) entirely in memory. Build the example directly in tests so the model can be exercised before a loader exists.
 
@@ -91,8 +93,112 @@ Construct the [Animals example](DESIGN.md#5-domain-model-and-content-files) dire
 | Implementation | Complete. Added the two files listed above. Existing application code and configuration are unchanged. |
 | Content tests | `python -B -m unittest -v conf_bias_engine.tests.test_experiment_content` passed all 9 tests. |
 | Full suite | `python -B -m unittest discover -s conf_bias_engine/tests -v` passed all 33 tests, including the 24 existing tests. The first run could not access Zig's compiler cache. The rerun succeeded with cache access and no code changes. |
-| Approval to commit | Pending |
-| Commit | None |
+| Commit | The owner committed Stage 1 as `cca3ed3`, “Added immutable experiment content models and unit tests”. |
+
+## Stage 2 design
+
+**Goal.** Read the [content files](DESIGN.md#files-and-folders) once and return a complete `ExperimentContent`. Each experiment and each lookup must refer to the same shared catalog objects. The loader takes an explicit directory so it can run independently of [Main](conf_bias_engine/main.py), the logger setup and the Arduino.
+
+### Stage 2 files
+
+| File | Change |
+| --- | --- |
+| [config.yaml](config.yaml) | Add the single top-level value `content_dir: "content"`. Leave `logging` and `arduino` unchanged. |
+| [conf_bias_engine/utils/config.py](conf_bias_engine/utils/config.py) | Anchor `CONFIG_FILE_PATH` to the project and add `get_content_dir()`. Preserve support for explicit configuration paths in `get_config()`. |
+| [conf_bias_engine/experiment_content.py](conf_bias_engine/experiment_content.py) | Rename the Stage 1 fields and update both comparisons. Add frozen `ExperimentContent`. |
+| [conf_bias_engine/content_loader.py](conf_bias_engine/content_loader.py) | Add `load_content`, the private helpers below and `ContentLoadError`. Use the existing PyYAML dependency. |
+| [items.yaml](content/items.yaml), [rules.yaml](content/rules.yaml), [birds_and_animals.yaml](content/experiments/birds_and_animals.yaml) | Supply the [Animals example](DESIGN.md#5-domain-model-and-content-files) with illustrative UIDs, image paths and translations. Artwork and other experiments come later. |
+| [conf_bias_engine/tests/test_experiment_content.py](conf_bias_engine/tests/test_experiment_content.py) | Update constructor arguments, field access and tests for the new names. Preserve the Stage 1 behavior. |
+| [conf_bias_engine/tests/test_content_loader.py](conf_bias_engine/tests/test_content_loader.py) | Exercise loading, shared references, read-only lookups and errors using temporary directories. |
+| [conf_bias_engine/tests/test_config.py](conf_bias_engine/tests/test_config.py) | Exercise the default config location, absolute paths and relative path resolution independently of the working directory. |
+
+### Configuration and public interface
+
+The only new application setting is a scalar at the root of `config.yaml`.
+
+```yaml
+content_dir: "content"
+```
+
+In `utils/config.py`, set `CONFIG_FILE_PATH` to `Path(__file__).resolve().parents[2] / "config.yaml"`. The default points to the repository root. `get_content_dir() -> Path` reads the top-level value. Keep an absolute path as supplied and resolve a relative path against `CONFIG_FILE_PATH.parent`. For example, moving the project to the Pi leaves `"content"` pointing at the directory beside `config.yaml`. The configured log file's path behavior is outside this change.
+
+The public entry point is `load_content(content_dir: Path) -> ExperimentContent`. The intended startup call is `load_content(get_content_dir())`. The caller chooses when to load and retains the result across plays. Stage 2 tests the two functions independently and together without changing application startup.
+
+### Model changes
+
+| Field or method | Stage 2 contract |
+| --- | --- |
+| `Item.name`, `Rule.name`, `ExperimentDefinition.name` | Stable string keys replacing the three `id` fields. The item and rule keys come from the catalog's top level. An experiment declares its own `name` in YAML. |
+| `Rule.text` | The former `Rule.name: LocalizedText`. YAML supplies `text.he`, `text.ar` and `text.en`. Item labels remain in the artwork. |
+| `Rule.accepts(item)` | Test `item.name in self.members`. Members remain a `frozenset[str]`. |
+| `ExperimentDefinition.is_correct_answer(rule)` | Compare `rule.name == self.correct_rule.name`. A translation change cannot affect scoring. |
+
+The [relationship diagram](DESIGN.md#object-relationships) shows the new frozen `ExperimentContent` alongside the four existing classes.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `items_by_name` | `Mapping[str, Item]` | All items, including digital-only examples. |
+| `rules_by_name` | `Mapping[str, Rule]` | All rules, including alternatives with no members. |
+| `experiments` | `tuple[ExperimentDefinition, ...]` | Definitions in filename order, each with its authored example and option order. |
+| `items_by_uid` | `Mapping[str, Item]` | One entry per registered physical UID. Multiple keys may point to one item. |
+
+Use `collections.abc.Mapping` for the lookup annotations. Build dictionaries locally, expose each through `types.MappingProxyType` and retain no other mutable references to the dictionaries. The read-only views preserve object identity. A lookup such as `content.items_by_uid.get(uid)` returns `None` for an unknown tag.
+
+### Loading sequence
+
+Use `_read_yaml(path: Path) -> dict` for the UTF-8 files. It calls `yaml.safe_load` and keeps the source path available for diagnostics. The public function coordinates these steps.
+
+| Step | Private helper | Responsibility |
+| --- | --- | --- |
+| 1 | `_load_items(path: Path) -> dict[str, Item]` | Read `items.yaml`. Build each item once, with a relative `Path` and a tuple of exact UID strings. Reject non-string UIDs before conversion. Never open artwork. |
+| 2 | `_build_uid_lookup(items: Mapping[str, Item], path: Path) -> dict[str, Item]` | Index physical copies, reporting a conflict with both item names and the source path. Items with `()` contribute no entries. |
+| 3 | `_load_rules(path: Path, items: Mapping[str, Item]) -> dict[str, Rule]` | Read `rules.yaml`. Build each `LocalizedText`, require a `members` list and check every listed name before freezing the set. Use `members: []` for rules with no members. |
+| 4 | `_load_experiments(directory: Path, items: Mapping[str, Item], rules: Mapping[str, Rule]) -> tuple[ExperimentDefinition, ...]` | Read only direct `.yaml` files in `experiments/`, sorted by filename. Resolve each example, option and correct rule through the shared catalogs. Preserve order within each definition. |
+| 5 | `load_content` returns the result | Wrap the dictionaries and construct `ExperimentContent` only after every file succeeds. No partial result or module-level cache. |
+
+### Failure handling
+
+Expected read, parse and reference failures become `ContentLoadError` with source context. Preserve the original exception as the cause where applicable. Only the public loader logs the error, once at `ERROR` via `logging.getLogger("experiment")`, then raises it to the caller. Importing the loader must not initialize the application's logging handlers.
+
+When startup is integrated later, it will catch `ContentLoadError` and exit with a nonzero status without logging the same error again. Stage 2 leaves `Main` unchanged. Configuration errors that occur before `load_content` remain distinguishable from errors inside the content directory.
+
+| Condition | Information the operator needs |
+| --- | --- |
+| Missing or unreadable file, malformed YAML | The affected path and the underlying error. |
+| A required field is missing | The file, record and missing key. |
+| A rule has a blank, null or other non-list `members` value | The file, rule name and a reminder to use `[]` for no members. |
+| A rule references an unknown item | The rules file, rule name and unknown member name. |
+| An experiment references an unknown item or rule | The experiment file, field and unresolved name. |
+| No experiment files found | The directory searched and the expected file extension. |
+| Two items claim one UID | The UID, catalog path and both item keys. |
+| A UID is parsed as a non-string | The catalog path, item key and a reminder to quote every UID. |
+
+These failures prevent loading. An unknown physical UID during play still follows the [existing release policy](DESIGN.md#from-a-tag-to-a-result). A general content validator remains deferred.
+
+### Stage 2 verification plan
+
+Use `unittest` and temporary YAML directories for automated tests. Keep the repository's editable starter files out of the test fixtures.
+
+| Check | Expected result |
+| --- | --- |
+| Resolve the configured path from a different working directory. Try a relative value and an absolute value. | Configuration discovery is stable. A relative value follows the config file. An absolute value keeps its location. |
+| Load trilingual rules, digital examples and physical copies without image files. | All text and leading zeros survive. Image paths remain relative. Every physical UID resolves to its catalog item, an unknown UID returns `None` and digital-only items have no UID entries. |
+| Load `members: []`, then try a blank value, `null`, a single item name and an omitted key. | Only the empty list yields `frozenset()`. Each invalid case raises `ContentLoadError`. |
+| Load two experiments sharing items and rules. Put extra files in a nested directory and include a non-YAML file. | Only the direct YAML files load, in filename order. Shared references have identical objects, and display order and correct-rule identity are preserved. |
+| Try to replace entries in each lookup or reassign a field. | Lookup writes raise `TypeError`. Assignment to the frozen result raises `FrozenInstanceError`. |
+| Exercise each failure above, including a broken second experiment after a valid first file. | One descriptive error log and a `ContentLoadError` identify the cause. No partial collection escapes. |
+| Run the revised Stage 1 tests, the new tests and the full regression suite. | Membership and scoring use stable names. Existing communication tests still pass. |
+| Separately load the starter files using `load_content(get_content_dir())`. | Six items, five rules, one experiment and four UID entries. Both elephant UIDs point to `items_by_name["elephant"]`. The correct rule is the same object as option 1 and `rules_by_name["animals"]`. |
+
+### Stage 2 record
+
+| Checkpoint | Status |
+| --- | --- |
+| Design and approval | The owner approved the specification after [Round 11](DESIGN.md#round-11--content-loading) and [Round 12](DESIGN.md#round-12--content-names-paths-and-errors), then explicitly requested implementation. |
+| Implementation | Added the configurable content directory, renamed model fields, starter files, shared catalogs, UID lookup and loader error handling. Startup integration remains deferred. |
+| Automated verification | All 28 model, configuration and loader tests passed. The full suite passed all 52 tests, including 24 serial and firmware tests. |
+| Starter content | Ran `load_content(get_content_dir())` from the repository's parent directory. It loaded six items, five rules, one experiment and four UID entries. Both elephant tags resolved to the same item. The correct rule was the shared `animals` object at `options[1]`. The check required no artwork, serial connection or application logging setup. |
+| Commit | The owner will commit Stage 2. |
 
 ## Dependencies to revisit
 

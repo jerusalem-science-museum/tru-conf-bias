@@ -1,0 +1,30 @@
+eagle:
+  image: images/eagle.png
+  rfid_uids: []
+
+owl:
+  image: images/owl.png
+  rfid_uids: []
+
+dove:
+  image: images/dove.png
+  rfid_uids: []
+
+parrot:
+  image: images/parrot.png
+  rfid_uids: [
+    "00123456",
+  ]
+
+elephant:
+  image: images/elephant.png
+  rfid_uids: [
+    "04A10B7F",
+    "04B20C8E",
+  ]
+
+tree:
+  image: images/tree.png
+  rfid_uids: [
+    "04C30D9F",
+  ]

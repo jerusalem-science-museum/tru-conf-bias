@@ -1,0 +1,42 @@
+birds:
+  text: {he: "ציפורים", ar: "الطيور", en: "Birds"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+  ]
+
+animals:
+  text: {he: "בעלי חיים", ar: "الحيوانات", en: "Animals"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+    elephant,
+  ]
+
+living_things:
+  text: {he: "יצורים חיים", ar: "الكائنات الحية", en: "Living things"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+    elephant,
+    tree,
+  ]
+
+flying_things:
+  text: {he: "דברים שעפים", ar: "أشياء تطير", en: "Things that fly"}
+  members: [
+    eagle,
+    owl,
+    dove,
+    parrot,
+  ]
+
+things_in_nature:
+  text: {he: "דברים בטבע", ar: "أشياء في الطبيعة", en: "Things in nature"}
+  members: []

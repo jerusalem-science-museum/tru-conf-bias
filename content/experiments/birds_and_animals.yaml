@@ -1,0 +1,17 @@
+name: birds_and_animals
+
+examples: [
+  eagle,
+  owl,
+  dove,
+]
+
+correct_rule: animals
+
+options: [
+  birds,
+  animals,
+  living_things,
+  flying_things,
+  things_in_nature,
+]

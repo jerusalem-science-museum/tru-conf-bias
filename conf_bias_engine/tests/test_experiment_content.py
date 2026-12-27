@@ -40,7 +40,7 @@ class ExperimentContentTests(unittest.TestCase):
             frozenset(),
         )
         self.definition = ExperimentDefinition(
-            id="birds_and_animals",
+            name="birds_and_animals",
             examples=(eagle, owl, dove),
             correct_rule=animals,
             options=(birds, animals, living_things, flying_things, self.things_in_nature),
@@ -55,7 +55,7 @@ class ExperimentContentTests(unittest.TestCase):
         self.assertEqual(self.elephant.rfid_uids, ("04A10B7F", "04B20C8E"))
         self.assertEqual(self.parrot.rfid_uids, ("00123456",))
 
-    def test_rule_accepts_items_by_id(self):
+    def test_rule_accepts_items_by_name(self):
         animals = self.definition.correct_rule
         self.assertTrue(animals.accepts(self.parrot))
         self.assertTrue(animals.accepts(self.elephant))
@@ -65,31 +65,31 @@ class ExperimentContentTests(unittest.TestCase):
         self.assertFalse(self.things_in_nature.accepts(self.tree))
 
     def test_definition_preserves_display_order_and_shares_the_correct_rule(self):
-        self.assertEqual([item.id for item in self.definition.examples], ["eagle", "owl", "dove"])
+        self.assertEqual([item.name for item in self.definition.examples], ["eagle", "owl", "dove"])
         self.assertEqual(
-            [rule.id for rule in self.definition.options],
+            [rule.name for rule in self.definition.options],
             ["birds", "animals", "living_things", "flying_things", "things_in_nature"],
         )
         self.assertIs(self.definition.correct_rule, self.definition.options[1])
 
     def test_only_animals_is_correct_among_the_five_options(self):
         for rule in self.definition.options:
-            with self.subTest(rule=rule.id):
-                self.assertEqual(self.definition.is_correct_answer(rule), rule.id == "animals")
+            with self.subTest(rule=rule.name):
+                self.assertEqual(self.definition.is_correct_answer(rule), rule.name == "animals")
 
-    def test_answer_depends_only_on_rule_id(self):
+    def test_answer_depends_only_on_rule_name(self):
         animals = self.definition.correct_rule
-        renamed = replace(animals, name=LocalizedText("חיות", "حيوانات", "Animals (renamed)"))
-        self.assertTrue(self.definition.is_correct_answer(renamed))
-        self.assertFalse(self.definition.is_correct_answer(replace(animals, id="other")))
+        relabeled = replace(animals, text=LocalizedText("חיות", "حيوانات", "Animals (renamed)"))
+        self.assertTrue(self.definition.is_correct_answer(relabeled))
+        self.assertFalse(self.definition.is_correct_answer(replace(animals, name="other")))
 
     def test_content_fields_are_frozen(self):
         animals = self.definition.correct_rule
         for obj, field in (
-            (animals.name, "en"),
-            (self.elephant, "id"),
-            (animals, "id"),
-            (self.definition, "id"),
+            (animals.text, "en"),
+            (self.elephant, "name"),
+            (animals, "name"),
+            (self.definition, "name"),
         ):
             with self.subTest(content=type(obj).__name__):
                 with self.assertRaises(FrozenInstanceError):
