@@ -2,13 +2,13 @@
 
 ## Where to resume
 
-**Current — Stage 2 implemented and verified.** The [Stage 2 record](IMPLEMENTATION_PLAN.md#stage-2-record) covers content loading and verification. The owner will commit the changes. Resume with Stage 3 design using the grilling skill. Review the session behavior in section 6 and agree on the `ExperimentSession` interface and tests before implementation.
+**Current — Stage 3 implemented and verified.** The [Stage 3 record](IMPLEMENTATION_PLAN.md#stage-3-record) covers the session and its tests. Resume with Stage 4 design using the grilling skill. Review the controller proposal in section 4 and the timing and reset rules in section 6. Agree on the interfaces, configuration and tests with the owner before implementation.
 
 | Checkpoint | Where things stand |
 | --- | --- |
-| Agreed design | Sections 5–6 describe the shared catalogs, immutable experiment definitions, per-play sessions and five states. Session logic, visitor timers and display implementation remain for later stages. Section 4's controller arrangement is a proposal. |
-| Implemented | The [content model](conf_bias_engine/experiment_content.py) handles rule membership and scoring. The [loader](conf_bias_engine/content_loader.py) reads the YAML files and builds read-only name and UID lookups. Application startup is unchanged. Commit `d1b985b` adds the full-release exchange in section 7, including `ALL_SLOTS_CLEAR`. |
-| Verified | All 52 tests passed, including 28 content and configuration tests and 24 serial and firmware tests. The starter content also loaded from outside the repository. The Arduino Nano sketch compiled in the earlier serial work. The firmware has yet to be uploaded and tested on the physical exhibit. |
+| Agreed design | Sections 5–6 describe shared catalogs, immutable experiment definitions and one session per play. The session has four phases. The controller will handle the fifth exhibit state, `RESETTING`, along with visitor timers. Section 4's controller arrangement remains a proposal. |
+| Implemented | The [content model](conf_bias_engine/experiment_content.py) handles membership and scoring. The [loader](conf_bias_engine/content_loader.py) builds shared catalogs and UID lookups. The [session](conf_bias_engine/experiment_session.py) records tile tests, computes the phase and accepts one answer. Application startup is unchanged. Commit `d1b985b` adds the full-release exchange in section 7, including `ALL_SLOTS_CLEAR`. |
+| Verified | All 64 tests passed, including 12 session tests, 28 content and configuration tests and 24 serial and firmware tests. Two plays using the starter YAML confirmed correct and incorrect answers. The Arduino Nano sketch compiled in the earlier serial work. The firmware has yet to be uploaded and tested on the physical exhibit. |
 | Still open | Section 9 tracks deferred work. The slot lights need a command, `TAG_LOST` handling is undecided and the current 15-second per-slot firmware cutoff still needs the planned emergency release behavior. |
 
 The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) is in this repository. The original HTML demo, `מה הכלל_ (גרסת ניסיון) (2).html`, sits one directory above it in the local workspace. Section 3 records which prototype behaviors were adopted or deferred.
@@ -22,7 +22,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 ## 2. Exhibit behavior
 
 1. On startup, run the hardware release sequence in `RESETTING`. Once it completes, enter `READY` with three examples in separate windows on one display. A fourth region shows the instructions. Present text in Hebrew, Arabic and English together. Wait indefinitely for the first accepted tile.
-2. Accept three distinct physical tiles in any slot order. Two copies of the same item with different tag IDs count as two tests. The Arduino holds each detected tile with its electromagnet. If a UID is unknown, Python logs a warning and requests release of that slot. The unrecognized tile consumes no test.
+2. Accept one recognized tile in each of the three slots, in any order. Two slots count as two tests even if they report the same UID. The Arduino holds each detected tile with its electromagnet. If a UID is unknown, Python logs a warning and requests release of that slot. The unrecognized tile consumes no test.
 3. For each accepted tile, Python records the tile and its result in the corresponding slot. It tells the Arduino to light that slot green for a match or red for a nonmatch. Both outcomes count as tests. Each slot contributes at most one test per session.
 4. After the third test, replace the instructions with five possible rules in the authored order. Each physical button selects the corresponding row.
 5. Accept one answer and reveal the correct rule. Keep all tiles held and their indicators lit through the result.
@@ -179,6 +179,45 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q8. What if a rule names an unknown item? | Accept all member strings or resolve each against the item catalog. | Treat an unknown member as a fatal loading error. | A typo must not silently change which tiles fit. |
 | Q9. What content do tests use? | Depend on the installed catalog or create temporary directories. | Use temporary YAML files for automated tests and check the starter content separately. | Authors can change exhibit content without breaking the automated tests. |
 
+### Round 13 — Experiment session
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Where does the session live? | Extend the existing controller or give the session its own module. | Use `experiment_session.py` and `tests/test_experiment_session.py` under `conf_bias_engine/`. | The session can run without logging setup, serial I/O or a display. |
+| Q2 and Q5. How should code represent the phases? | A computed `SessionPhase` enum, stored phase or direct checks on progress. | Resolved in Round 14. | Section 6 defines the exhibit behavior. |
+| Q3 and Q9. Who can change a slot? | Expose a mutable list or let the session manage its own records. | A mutable `ExperimentSession` keeps three private positions. An empty position holds `None`. An occupied position holds a frozen `TileTest(item, uid, fits)`. | The position supplies the slot index. Round 16 removed the originally planned read-only tuple property. |
+| Q4. Who resolves the UID? | The controller or the session. | The controller looks up the UID and passes the recognized item and exact UID to the session. | The controller handles unknown tags and requests their release. |
+| Q6. What if two slots report the same UID? | Count tests by unique UID or by occupied slot. | Accept each previously empty slot, even for the same UID. | A further detection in an occupied slot cannot replace its record. The catalog still forbids assigning one UID to different items. |
+| Q7. What happens to invalid indices? | Raise an exception or ignore the input. | The session ignores indices outside slots 0–2 and answer buttons 0–4. In Stage 5, the communicator should warn and discard out-of-range serial events. | Negative indices must never select the last slot or option. |
+| Q8. What must the session remember after an answer? | Retain the selected rule or only enough state to prevent a second answer. | Resolved in Round 14. | The existing `ExperimentDefinition.is_correct_answer(rule)` already scores a supplied rule and returns a boolean. |
+
+### Round 14 — Session phases and scoring
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. How does the session expose its phase? | Maintain a phase field, compute the phase or have callers inspect the slots. | Derive `phase` from the occupied slots and the selected rule. Return one of four `SessionPhase` values. The controller owns `RESETTING`. | The controller and display can share one definition of each phase. The exhibit can reset at startup before any session exists. |
+| Q2. What survives the first accepted answer? | A flag or the chosen rule. | Store the selected `Rule` from the definition's options. | Its presence prevents another answer and preserves the visitor's choice without a separate flag. |
+| Q3. Who scores an answer? | Add a nullable session property or reuse the definition's method. | Call `definition.is_correct_answer(rule)` only for an accepted answer. It returns a boolean. | An ignored button press never produces a score. |
+| Q4. What should `test_tile` return? | Return the slot record or a boolean indicating acceptance. | Return the newly stored `TileTest` for an accepted detection and `None` for an ignored detection. | The controller can read `fits` directly. A test with `fits=False` still counts. |
+| Q5. What should `select_answer` return? | Return the selected rule or report acceptance separately. | Return the same `Rule` stored in `_selected_rule` for an accepted press and `None` for an ignored press. | The controller can pass the returned rule to `definition.is_correct_answer(rule)`. A wrong answer still ends play. |
+
+### Round 15 — Session properties and reset
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Should callers read the selected rule and test count? | Expose both properties or keep them internal. | Omit public `selected_rule` and `test_count` properties. | The controller receives the rule from `select_answer()` and reads progress through `phase`. |
+| Q2. Should the session store its phase? | Update a field on every transition or compute the phase on access. | Keep `phase` as a computed property. | The selected rule and number of accepted tests determine the phase. Round 16 settled how to maintain the count. |
+| Q3. Does the session still need the UID? | Pass only an item or pass the exact UID and its item. | Keep the UID argument to `test_tile()` and the UID in `TileTest`. | One item can represent multiple physical copies. The test records which tag was read. |
+| How should the controller use release events? | Match each release against session records or use individual events for logging only. | Only `ALL_SLOTS_CLEAR` completes a reset. The communicator logs `TILE_RELEASED` events. | The controller needs no list of expected releases and issues no warnings about missing individual events. This removes the reset use case for a public `slots` property. |
+
+### Round 16 — Private slots and test count
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Should callers see the slots? | Expose a read-only tuple or keep the records entirely private. | Keep `_slots` private. Only `definition` and `phase` are public properties. | The controller receives each accepted `TileTest` directly. Reset depends only on `ALL_SLOTS_CLEAR`. |
+| Q2. How should the session count tests? | Count occupied positions on every phase query or maintain a private counter. | Start `_test_count` at zero and increment it once after storing a test in an empty slot. | Both matches and nonmatches count. Ignored inputs leave the counter unchanged. |
+| Q3. How should a session be verified? | Use the installed exhibit or exercise one play in memory. | Use in-memory definitions to test input handling, phase transitions, scoring and independent plays. | The owner approved the verification plan and implementation. See the [Stage 3 results](IMPLEMENTATION_PLAN.md#stage-3-record). |
+
 ## 4. Software architecture
 
 | Component | Agreed responsibility |
@@ -187,7 +226,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Arduino | Read RFID tags, debounce buttons, hold and release tiles, drive slot indicators as commanded, enforce the hardware timeout and report faults. |
 | [ArduinoCommunicator](conf_bias_engine/arduino.py) | Carry events and commands between Python and the Arduino. Section 7 identifies missing capabilities. |
 
-The session owns the logic of one play. It has no serial connection or display dependency. The existing [ConfBiasExperiment](conf_bias_engine/experiment.py) currently holds an Arduino reference and a logger. [Main](conf_bias_engine/main.py) constructs it and runs the communicator.
+The session owns the logic of one play. It has no serial connection or display dependency. The controller resolves each UID through `items_by_uid` and passes recognized items to the session. The existing [ConfBiasExperiment](conf_bias_engine/experiment.py) currently holds an Arduino reference and a logger. [Main](conf_bias_engine/main.py) constructs it and runs the communicator.
 
 **Proposal for discussion.** Keep orchestration in one place. For example, use `ConfBiasExperiment` to handle the communicator callbacks, pass recognized items to the session and apply the resulting light and screen changes. `Main` can keep its startup role. This would avoid adding another controller alongside `ConfBiasExperiment`.
 
@@ -258,9 +297,19 @@ classDiagram
     }
 
     class ExperimentSession {
+        definition
+        _slots
+        _test_count
+        _selected_rule
         phase
-        slots
-        selected_rule
+        test_tile(slot_index, uid, item)
+        select_answer(button_index)
+    }
+
+    class TileTest {
+        item
+        uid
+        fits
     }
 
     ExperimentContent --> "*" Item : by name or UID
@@ -272,6 +321,9 @@ classDiagram
     ExperimentDefinition --> "5" Rule : options
     ExperimentDefinition --> "1" Rule : correct rule
     ExperimentSession --> "1" ExperimentDefinition
+    ExperimentSession --> "0..3" TileTest : occupied slots
+    ExperimentSession --> "0..1" Rule : selected rule
+    TileTest --> "1" Item
 ```
 
 The solid arrows show object references. The correct rule is the same object as one of the five options. The dashed arrow represents membership by item name. An item can belong to several rules. The five content classes are frozen. The session holds the changing state of one play and belongs to Stage 3.
@@ -283,7 +335,9 @@ The solid arrows show object references. The correct rule is the same object as 
 | `Rule` | A stable name, translated text and a frozen set of member item names. Membership can include digital examples and physical items. |
 | `ExperimentDefinition` | A named experiment with three examples, five ordered choices and one designated correct rule. |
 | `ExperimentContent` | All loaded definitions, items and rules. Both UID and name lookups return references to the same catalog items. |
-| `ExperimentSession` | One play of a definition. It holds the phase, three slot positions and the selected rule, if any. Each occupied slot retains the item, UID and `fits` result. |
+| `ExperimentSession` | One play of a definition. It manages three private slots and computes its phase from the accepted test count and selected rule. |
+| `SessionPhase` | The four phases of a play, `READY`, `TESTING`, `CHOOSING` and `RESULT`. |
+| `TileTest` | A frozen record of the shared item, exact UID and boolean `fits` result for one occupied slot. |
 
 ### Files and folders
 
@@ -449,7 +503,7 @@ At application startup, load all definitions and build a UID-to-item lookup from
 | A tree is detected | `tree` | Nonmember | Red, count the test |
 | An unregistered tag is detected | Unknown | Skip | Release this slot, warn and keep the count |
 
-When the session accepts a button press, it selects `definition.options[button_index]` and calls `definition.is_correct_answer(selected_rule)`. Only the two stable rule names determine the result. Two rules can accept the same tested items and still be different answers.
+An accepted button press selects `definition.options[button_index]`. Passing that rule to `definition.is_correct_answer(rule)` yields a boolean. Only the two stable rule names determine the result. Two rules can accept the same tested items and still be different answers.
 
 ## 6. Experiment lifecycle
 
@@ -474,6 +528,8 @@ stateDiagram-v2
 
 ### State and timing rules
 
+The session returns `RESULT` once it has a selected rule. Until then, zero occupied slots mean `READY`, one or two mean `TESTING` and three mean `CHOOSING`. During `RESETTING` the controller stops forwarding gameplay input and waits for `ALL_SLOTS_CLEAR`.
+
 | State | Accepted tests | Display and input | Timer |
 | --- | --- | --- | --- |
 | `READY` | 0 | Show examples and instructions. Accept the first valid tile or a restart. | None. Wait indefinitely. |
@@ -488,17 +544,16 @@ Configure the two visitor timers under `experiment` in `config.yaml`. Choose the
 
 ### One accepted test per slot
 
-Use the session's three slot records as the source of progress. Only an empty slot in `READY` or `TESTING` can accept a test. Once filled, the slot retains its item, UID and result for that session. A duplicate detection cannot replace the record, advance the phase or renew the timer. No separate history of detection events is needed.
+Only an empty slot in `READY` or `TESTING` can accept a test. The session stores the frozen record, increments `_test_count` and returns that same record. A further detection in that slot returns `None` and leaves the record and count unchanged. The controller should renew the timer only on acceptance. A recognized UID in another empty slot counts even if the same UID already appears in a filled slot.
 
 For example, accepting a tile in slot 2, reading it again and accepting another in slot 0 leaves two recorded tests. Slot 1 is the only remaining test position. An unknown tag is released without consuming a position or starting a timer.
 
 ### Reset sequence
 
-1. Enter `RESETTING`, cancel visitor timers and stop accepting gameplay input. At startup there is no outgoing session. Otherwise keep its slot records for matching release events.
+1. Enter `RESETTING`, cancel visitor timers and stop accepting gameplay input. The sequence works even at startup, when there is no outgoing session.
 2. Clear the slot indicators. On startup or ordinary restart, send `RELEASE_ALL`. On emergency timeout, log the error and monitor the full release already initiated by the Arduino.
-3. Match each `TILE_RELEASED` to its slot and UID where known. A normal full round produces three distinct confirmations, in any order. A pending tile may report a release before Python has ever seen its UID.
-4. Wait for the Arduino's final `ALL_SLOTS_CLEAR` event. This completes the release even if Python missed an individual `TILE_RELEASED`. Log a warning for any expected confirmation that was missed, then proceed. Individual releases alone cannot complete a reset.
-5. Discard any old session. Draw a definition from the loaded pool, create a fresh session, refresh the examples and instructions, and enter `READY` with no timer.
+3. Wait for `ALL_SLOTS_CLEAR`. The communicator logs each `TILE_RELEASED` with its slot and UID. The controller neither counts these events nor matches them against session records. Missing, repeated or out-of-order individual reports have no effect on reset.
+4. On `ALL_SLOTS_CLEAR`, discard any old session. Draw a definition from the loaded pool, create a fresh session, refresh the examples and instructions, and enter `READY` with no timer.
 
 | Firmware state at the start of release | Expected messages in order |
 | --- | --- |
@@ -514,14 +569,14 @@ For example, accepting a tile in slot 2, reading it again and accepting another 
 - The [firmware](arduino_controller/arduino_controller.h) uses slots 0–2, answer buttons 0–4 and a separate restart button. Pressing restart emits `RESET`. Python can send `RELEASE_ALL` or `RELEASE_TILE` for a single slot.
 - The [serial sender](arduino_controller/serial_handler.cpp) represents a UID as uppercase hexadecimal text, preserving leading zeros. The [protocol file](serial_protocol.json) specifies 4, 7 or 10 bytes per UID.
 - The communicator exposes callbacks for `RESET`, `TILE_DETECTED`, `BUTTON_PRESSED`, `TILE_RELEASED` and `ALL_SLOTS_CLEAR`. Its blocking `read_loop()` dispatches callbacks on the calling thread, in arrival order.
-- **Full release.** Python's `release_all_tiles()` sends `RELEASE_ALL` and returns immediately after writing the command. Register `set_on_tile_released_callback(callback)` for individual `(slot_index, uid)` reports and `set_on_all_slots_clear_callback(callback)` for the final zero-argument notification. The Arduino sends that notification once per completed full release, even for an empty board. A standalone `RELEASE_TILE` does not trigger it.
+- **Full release.** Python's `release_all_tiles()` sends `RELEASE_ALL` and returns immediately after writing the command. The communicator logs individual `(slot_index, uid)` reports even without a registered release callback. The controller will use `set_on_all_slots_clear_callback(callback)` for the final zero-argument notification. The Arduino sends that notification once per completed full release, even for an empty board. A standalone `RELEASE_TILE` does not trigger it.
 - The firmware and [serial tests](conf_bias_engine/tests/test_serial_events.py) use `ERROR` with an error type. The protocol file instead lists `SLOT_ERROR` and `COMMAND_ERROR`. This discrepancy remains open for the error-handling work.
 
 ### Agreed work for a later implementation
 
 - **Slot lights.** Add a way for Python to command the Arduino to set a slot's indicator. The current serial commands cover release only. The command format and how to clear the indicators are open.
 - **Emergency release.** The [current slot timer](arduino_controller/tile_slot.cpp) starts independently for each magnet and releases just that slot after 15 seconds without reporting why. The agreed behavior requires a substantially longer hardware limit, release of all tiles when it is reached, and an explicit timeout error to the Pi. The final limit needs to account for the hardware's permissible hold time.
-- **Recovery.** Connect the release callbacks to the exhibit session and use its recorded slots to warn about missed individual releases. The communicator currently logs errors. It will need to forward them to the exhibit logic. A blocked release can generate `ERROR RELEASE_BLOCKED`. A lost tag can generate `ERROR TAG_LOST` without a later release event.
+- **Recovery.** The communicator currently logs errors. It will need to forward them to the exhibit logic. A blocked release can generate `ERROR RELEASE_BLOCKED`. A lost tag can generate `ERROR TAG_LOST` without a later release event.
 
 ### What the all-clear event confirms
 
@@ -539,7 +594,7 @@ This prevents an empty slot from entering `WAITING` and activating its magnet du
 
 ## 8. Verification plan
 
-The [Python communicator tests](conf_bias_engine/tests/test_arduino.py) cover callback dispatch. The [host simulation](conf_bias_engine/tests/serial_events/release_all.cpp) exercises the sketch and real slot logic with simulated readers, pins and timing. The following scenarios also cover future session logic and checks on installed hardware.
+The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise complete plays in memory. The [Python communicator tests](conf_bias_engine/tests/test_arduino.py) cover callback dispatch. The [host simulation](conf_bias_engine/tests/serial_events/release_all.cpp) exercises the sketch and real slot logic with simulated readers, pins and timing. The following scenarios also cover future controller logic and checks on installed hardware.
 
 | Scenario | Expected observation |
 | --- | --- |
@@ -547,22 +602,24 @@ The [Python communicator tests](conf_bias_engine/tests/test_arduino.py) cover ca
 | Restart while a reader is confirming a tag that Python has never seen. | The pending tag is released. Python waits for the final confirmation even if it has no recorded tests. |
 | Keep the original tag readable during reset. | The Arduino reports the blockage. No final confirmation is sent until release finishes. |
 | Present a new tile in an empty slot while another slot is releasing. | The new magnet stays off until the Arduino sends `ALL_SLOTS_CLEAR`. Normal detection then resumes. |
-| Omit one expected `TILE_RELEASED`, then deliver `ALL_SLOTS_CLEAR`. | Python logs the missing individual confirmation and starts the next session. |
+| Reset after a full round. Deliver `ALL_SLOTS_CLEAR` with no preceding `TILE_RELEASED` reports. | The controller starts a fresh session without a missing-release warning. |
 | Release one unknown tile using `RELEASE_TILE` during play. | Its release does not emit a full-board confirmation or start a new round. |
 | Wait in `READY` past both configured visitor timeouts. Press an answer button, then restart. | Only restart refreshes the session. The new session also waits indefinitely. |
 | Accept a first tile, then repeat its detection and press an answer button. | One test is stored. Only the first detection starts the timer. Ignored input leaves the deadline unchanged. |
 | Accept a second and third tile near the inactivity deadline. | Each acceptance renews the deadline. The visitor receives the full inactivity interval to choose. |
 | Let the inactivity timer expire in `TESTING` or `CHOOSING`. | Enter `RESETTING` and release the tiles. No answer is recorded. |
 | Answer just before the inactivity deadline. | The old deadline cannot dismiss the result. The separate result timer or a restart ends the round. |
-| After three tests, report releases for slots 2, 0, 0 and then 1 with the matching UIDs. | The duplicate for slot 0 cannot replace slot 1. Remain in `RESETTING` until the final `ALL_SLOTS_CLEAR` event. |
+| After three tests, report releases for slots 2, 0, 0 and then 1. Withhold `ALL_SLOTS_CLEAR`. | The communicator logs the releases. Even with reports for every slot, the controller remains in `RESETTING` until `ALL_SLOTS_CLEAR` arrives. |
 | Place parrot, elephant and tree in different slot orders in the Animals example. | Green, green and red follow the respective tiles. All three count. Choices appear only after the third accepted test. |
 | Present an unknown UID, then a known nonmember. | The unknown tag is released and logged without consuming a test. The nonmember counts and lights red. |
 | Place both elephant copies in separate slots. | Both count. The slots refer to the same item and keep different UIDs. |
+| Simulate the same elephant UID in slots 0 and 1, then report a different UID in slot 0. | Both initial detections count. Slot 0 retains its original record and the test count stays at two. |
+| Pass slot indices −1 and 3 or button indices −1 and 5 when valid input would be accepted. | The session ignores the invalid indices and leaves the round unchanged. |
 | Load a display-only rule with `members: []`, then try a blank value, `null` and an omitted key. | The empty list produces `frozenset()`. The rule accepts no items and can appear in the ordered choices. Each invalid case produces one logged error and raises `ContentLoadError`. |
 | Test three birds, then choose Birds in the Animals experiment. | Only Animals scores as correct, even when every tested tile matched. |
 | Automated test. Supply three distinct examples and check all three draw positions. | Window 0 shows the first example, window 1 the second and window 2 the third. Reordering the examples changes the artwork accordingly. |
 | Automated test. Use uneven row spacing and a nonzero main window origin. Exercise indices 0–4 in separate sessions, varying the position of the correct rule. | Each row appears at its configured center. Each button selects the rule displayed beside it and scores correctly. |
-| Press another answer button after scoring. | The recorded choice stays unchanged. |
+| Press another answer button after scoring. | The first result stays unchanged. |
 | Restart with only one experiment available. | The old tiles are released. The same definition starts a new session without any previous tests or answer. |
 | Reach the emergency hold limit. | All magnets switch off. Python logs the distinct error, clears indicators and enters `RESETTING` while the tiles are released. |
 | Inspect the installed display with the Animals example. | Eagle, owl and dove appear from left to right. Each illustration and its names fit the opening. The five trilingual rows line up with buttons 0–4 from top to bottom. |

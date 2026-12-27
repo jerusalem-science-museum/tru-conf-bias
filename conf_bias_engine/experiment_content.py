@@ -44,11 +44,12 @@ class ExperimentDefinition:
         return rule.name == self.correct_rule.name
 
 
+# TODO: do we really need this class? if yes maybe rename to 'ExperimentsContent'
 @dataclass(frozen=True)
 class ExperimentContent:
     """Shared catalogs, experiment definitions and physical tile lookup."""
 
     items_by_name: Mapping[str, Item]
+    items_by_uid: Mapping[str, Item]
     rules_by_name: Mapping[str, Rule]
     experiments: tuple[ExperimentDefinition, ...]
-    items_by_uid: Mapping[str, Item]

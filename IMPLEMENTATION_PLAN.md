@@ -1,6 +1,6 @@
 # What's the Rule? Implementation plan
 
-**Current position — [Stage 2 implemented and verified](#stage-2-record).** The owner will commit this stage. Next, define the Stage 3 experiment session and agree on its interface, behavior and verification plan before implementation.
+**Current position — [Stage 3 implemented and verified](#stage-3-record).** The next step is Stage 4 design. Agree on the controller, visitor timers, device callbacks and reset handling before implementing them.
 
 [DESIGN.md](DESIGN.md) describes how the exhibit should behave. This plan records how each stage will be built, what the owner has approved and what has been verified.
 
@@ -9,8 +9,8 @@
 | Stage | Scope | Evidence needed to complete the stage | Status |
 | --- | --- | --- | --- |
 | 1. Domain objects | Define `LocalizedText`, `Item`, `Rule` and `ExperimentDefinition`. | Construct the Animals experiment in Python and test its relationships without files or devices. | Complete, `cca3ed3` |
-| 2. Content loading | Load shared catalogs and experiment YAML, resolve references and build the UID lookup. | Load the [Animals example](DESIGN.md#5-domain-model-and-content-files). Resolve both elephant UIDs to one item, require explicit membership lists and preserve authored order. | Verified, awaiting owner commit |
-| 3. Experiment session | Implement a single play, its slot records, accepted tests, state transitions, answer selection and scoring. | Exercise correct and incorrect rounds, repeated detections and two physical copies in automated tests without hardware, a display or real-time waits. | Planned |
+| 2. Content loading | Load shared catalogs and experiment YAML, resolve references and build the UID lookup. | Load the [Animals example](DESIGN.md#5-domain-model-and-content-files). Resolve both elephant UIDs to one item, require explicit membership lists and preserve authored order. | Complete, `9361c70` |
+| 3. Experiment session | Implement a single play, its slot records, accepted tests, state transitions, answer selection and scoring. | Exercise correct and incorrect rounds, repeated detections and two physical copies in automated tests without hardware, a display or real-time waits. | Verified, awaiting owner commit |
 | 4. Controller and lifecycle | Coordinate startup, random experiment selection, timers, device events, display requests, restart and reset. | Run consecutive simulated rounds with controlled time. Check inactivity, result expiry and restart. A new session must wait for `ALL_SLOTS_CLEAR`. | Planned |
 | 5. Arduino communication and hardware protection | Settle the serial error protocol, lost tags, emergency release, missing confirmations and recovery. | Exercise normal and failing exchanges in Python and the firmware simulation. Verify the timeout cause, full release and final confirmation. | Planned |
 | 6. Slot indicators | Agree on wiring, light commands, firmware behavior and Python integration. | Verify each slot independently shows a match or nonmatch and that reset clears all indicators. | Planned |
@@ -50,7 +50,7 @@ The owner chose `experiment_content.py` for the authored content shared by multi
 
 ### Fields and relationships
 
-All four classes use `@dataclass(frozen=True)`. The constructors take every field explicitly, including empty collections. The [relationship diagram](DESIGN.md#object-relationships) also shows where the future session fits.
+All four classes use `@dataclass(frozen=True)`. The constructors take every field explicitly, including empty collections. The [relationship diagram](DESIGN.md#object-relationships) also shows where the session fits.
 
 | Class | Fields in constructor order | Meaning |
 | --- | --- | --- |
@@ -198,12 +198,73 @@ Use `unittest` and temporary YAML directories for automated tests. Keep the repo
 | Implementation | Added the configurable content directory, renamed model fields, starter files, shared catalogs, UID lookup and loader error handling. Startup integration remains deferred. |
 | Automated verification | All 28 model, configuration and loader tests passed. The full suite passed all 52 tests, including 24 serial and firmware tests. |
 | Starter content | Ran `load_content(get_content_dir())` from the repository's parent directory. It loaded six items, five rules, one experiment and four UID entries. Both elephant tags resolved to the same item. The correct rule was the shared `animals` object at `options[1]`. The check required no artwork, serial connection or application logging setup. |
-| Commit | The owner will commit Stage 2. |
+| Commit | `9361c70` — Load experiment content and RFID lookups from YAML |
+
+## Stage 3 design
+
+**Scope.** One `ExperimentSession` represents one play of an existing `ExperimentDefinition`. [experiment_session.py](conf_bias_engine/experiment_session.py) contains the session, `SessionPhase` and `TileTest`. The [session tests](conf_bias_engine/tests/test_experiment_session.py) use in-memory definitions. The session needs no configuration changes, device access, timer or display. Stage 4 will coordinate those responsibilities.
+
+### ExperimentSession interface
+
+Each play starts with three empty slots, a zero count and no selected rule. The session keeps four private fields.
+
+```python
+_definition: ExperimentDefinition
+_slots: list[TileTest | None]
+_selected_rule: Rule | None
+_test_count: int
+```
+
+The public interface includes two read-only properties, a constructor and two input methods.
+
+```python
+@property
+def definition(self) -> ExperimentDefinition: ...
+
+@property
+def phase(self) -> SessionPhase: ...
+
+def __init__(self, definition: ExperimentDefinition) -> None: ...
+def test_tile(self, slot_index: int, uid: str, item: Item) -> TileTest | None: ...
+def select_answer(self, button_index: int) -> Rule | None: ...
+```
+
+The session computes `phase` on access. The controller receives the accepted objects directly from the input methods. The slots, selected rule and count stay private.
+
+### Agreed session behavior
+
+| Component | Agreed behavior |
+| --- | --- |
+| `ExperimentSession(definition)` | A regular mutable class with private state and read-only public properties. Each instance starts with its own three empty slots. |
+| `TileTest` | A frozen data class with `item: Item`, `uid: str` and `fits: bool`. The slot position supplies its index. |
+| `_slots` | Each position is empty at the start of play. Only the session writes records. Reset requires no access to these records. |
+| `_test_count` | Increment once after storing a new `TileTest`, including when `fits` is false. Ignored events leave the count unchanged. |
+| `phase` | Compute this read-only `SessionPhase` property from `_test_count` and `_selected_rule` using the [state rules](DESIGN.md#state-and-timing-rules). The controller handles `RESETTING` in Stage 4. |
+| `_selected_rule` | Start with `None`. In `CHOOSING`, the first valid button press stores the shared `definition.options[button_index]` object. Subsequent presses leave it unchanged. |
+| Scoring | Use `definition.is_correct_answer(rule)` for the accepted rule. This method returns a boolean. The session needs no separate correctness property or answered flag. |
+| `test_tile(slot_index, uid, item)` | The controller resolves the UID first. In `READY` or `TESTING`, an empty slot accepts a tile. Compute `fits` with `definition.correct_rule.accepts(item)`, store the new `TileTest` and return that same object. Return `None` for ignored detections. |
+| `select_answer(button_index)` | In `CHOOSING`, store and return the rule at the given button index. Return `None` for an ignored press. An incorrect choice also advances the session to `RESULT`. |
+| Repeated detections | Accept a known UID in any eligible empty slot, including a UID already in another slot. Ignore further detections in an occupied slot, even if the UID changes. |
+| Index bounds | Ignore slot indices outside 0–2 and answer button indices outside 0–4 before indexing. Leave the session unchanged. |
+
+### Stage 3 record
+
+| Checkpoint | Status |
+| --- | --- |
+| Design and approval | [Rounds 13–16](DESIGN.md#round-13--experiment-session) defined the session. The owner approved private slots, the private counter, the verification plan and implementation in [Round 16](DESIGN.md#round-16--private-slots-and-test-count). |
+| Session tests | All 12 tests passed. They cover six slot orders, matches and nonmatches, occupied slots, repeated UIDs in separate slots, two physical copies, invalid indices, early and repeated answers, all five buttons in two orders and independent sessions. |
+| Starter content | Loaded the YAML from outside the repository and played twice with parrot, elephant and tree in slots 2, 0 and 1. Birds scored incorrect and Animals scored correct. Each returned test matched its stored object. Repeated detections left the counter equal to the number of occupied slots. A second button press preserved the first choice. |
+| Additional check | Exercised all 30 combinations of slot order and answer button with the starter definition. A different tag in an occupied slot preserved the original record and count in every case. |
+| Regression suite | All 64 tests passed, including the 52 existing content, configuration, communication and firmware tests. The session check ran without initializing the Arduino or application logger. |
+| Remaining integration | Controller callbacks, timers and reset handling belong to Stage 4. The running application and firmware are unchanged. |
+| Commit | Awaiting owner commit. |
 
 ## Dependencies to revisit
 
 - **Stage 4.** [Main](conf_bias_engine/main.py) currently opens a real serial port and calls the blocking `ArduinoCommunicator.read_loop()`. Settle ownership of session and timer logic before connecting the live event loop.
+- **Stage 4.** Follow the [reset sequence](DESIGN.md#reset-sequence). Only `ALL_SLOTS_CLEAR` completes a reset. The communicator logs `TILE_RELEASED` independently. The controller needs no per-tile callback, expected-release list or warning for missing individual reports.
 - **Stage 5.** The [protocol file](serial_protocol.json) and [firmware](arduino_controller/serial_handler.cpp) disagree on error events. The [slot timer](arduino_controller/tile_slot.cpp) currently releases one slot after 15 seconds. Resolve the permissible hardware hold time, the coordinated emergency release and `TAG_LOST` handling before the physical demo.
+- **Stage 5.** Have [ArduinoCommunicator](conf_bias_engine/arduino.py) validate incoming slot and answer button indices. Log a warning and skip the callback when a serial event contains an out-of-range index.
 - **Stage 6.** The [schematic](electronics_design/easyEDA_files/conf-bias.json) assigns D4 to LED1. The [firmware](arduino_controller/arduino_controller.h) uses D4 for RFID reset. Confirm the installed wiring and resolve the discrepancy before driving the indicators.
 - **Stage 7.** Use the [agreed display geometry](DESIGN.md#4-software-architecture). The detailed main window questions from Round 8 remain deferred.
 - **Stage 8.** Preserve the ordered callbacks, partial-line handling and shutdown behavior covered by the [communicator tests](conf_bias_engine/tests/test_arduino.py). Reuse the [verification scenarios](DESIGN.md#8-verification-plan) across stages.
