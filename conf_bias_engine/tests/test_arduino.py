@@ -2,31 +2,60 @@ import logging
 import unittest
 from threading import Event, current_thread, main_thread
 from time import monotonic, sleep
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, call
 
 import serial
 
-from conf_bias_engine.utils.config import LoggingConfig
-
-# The exhibit opens its log file at import time. Keep test output off disk.
-with patch(
-    "conf_bias_engine.utils.config.get_logging_config",
-    return_value=LoggingConfig(level="INFO", output="STDOUT", logfile="", overwrite=False),
-):
-    from conf_bias_engine.arduino import ArduinoCommunicator
+from conf_bias_engine.arduino import ArduinoCommunicator
 
 
-class ArduinoReadLoopTests(unittest.TestCase):
+class ArduinoReaderTests(unittest.TestCase):
     def setUp(self):
-        self.port = Mock(spec=serial.Serial)
+        self.port = Mock(spec=serial.Serial, timeout=0.05)
         self.arduino = ArduinoCommunicator(self.port)
+
+    def process_until_stopped(self):
+        try:
+            self.arduino.start_reader()
+            while self.arduino.process_next_event(timeout_seconds=0.01):
+                pass
+        finally:
+            self.arduino.stop_reader()
+
+    def test_preserves_serial_port_read_timeout(self):
+        self.assertEqual(self.port.timeout, 0.05)
+
+    def test_idle_poll_and_timeout_keep_loop_running(self):
+        self.assertTrue(self.arduino.process_next_event())
+        self.assertTrue(self.arduino.process_next_event(timeout_seconds=0.001))
+
+    def test_each_call_dispatches_at_most_one_event_before_end_marker(self):
+        button = Mock()
+        self.arduino.set_on_button_pressed_callback(button)
+        self.port.readline.side_effect = [
+            b"BUTTON_PRESSED 1\n", b"BUTTON_PRESSED 0\n", serial.SerialException("done")
+        ]
+        closed = Event()
+        self.port.close.side_effect = closed.set
+        with self.assertLogs("experiment", level="ERROR"):
+            self.arduino.start_reader()
+            try:
+                self.assertTrue(closed.wait(timeout=5))
+                self.assertTrue(self.arduino.process_next_event())
+                button.assert_called_once_with(1)
+                self.assertTrue(self.arduino.process_next_event())
+                self.assertEqual(button.call_args_list, [call(1), call(0)])
+                self.assertFalse(self.arduino.process_next_event())
+            finally:
+                self.arduino.stop_reader()
+        self.port.close.assert_called_once_with()
 
     def test_reset_accepts_crlf_and_bare_newline(self):
         reset = Mock()
         self.arduino.set_reset_callback(reset)
         self.port.readline.side_effect = [b"RESET\r\n", b"RESET\n", serial.SerialException("simulated disconnect")]
         with self.assertLogs("experiment", level="ERROR"):
-            self.arduino.read_loop()
+            self.process_until_stopped()
         self.assertEqual(reset.call_count, 2)
 
     def test_release_callbacks_follow_serial_order_even_with_missing_tile_events(self):
@@ -41,7 +70,7 @@ class ArduinoReadLoopTests(unittest.TestCase):
             serial.SerialException("simulated disconnect"),
         ]
         with self.assertLogs("experiment", level="INFO"):
-            self.arduino.read_loop()
+            self.process_until_stopped()
         self.assertEqual(callbacks.mock_calls, [
             call.all_clear(),
             call.tile_released(2, "00123456"),
@@ -79,7 +108,7 @@ class ArduinoReadLoopTests(unittest.TestCase):
         self.port.close.side_effect = port_closed.set
         self.arduino.set_on_button_pressed_callback(on_button_pressed)
         with self.assertLogs("experiment", level="WARNING") as logs:
-            self.arduino.read_loop()
+            self.process_until_stopped()
 
         self.assertEqual(handled, [0, 2, 4])
         self.assertEqual([record.levelno for record in logs.records], [logging.WARNING, logging.ERROR])
@@ -106,7 +135,7 @@ class ArduinoReadLoopTests(unittest.TestCase):
         self.port.readline.side_effect = incoming_chunks()
         self.arduino.set_reset_callback(Mock(side_effect=error))
         with self.assertRaises(type(error)) as raised:
-            self.arduino.read_loop()
+            self.process_until_stopped()
 
         self.assertIs(raised.exception, error)
         self.assertFalse(forced_disconnect.is_set())
@@ -171,6 +200,14 @@ class ArduinoEventTests(unittest.TestCase):
 
 
 class ArduinoCommandTests(unittest.TestCase):
+    def test_indicator_stubs_do_not_write_to_serial(self):
+        port = Mock(spec=serial.Serial)
+        arduino = ArduinoCommunicator(port)
+        arduino.set_slot_indicator(0, True)
+        arduino.set_slot_indicator(1, False)
+        arduino.clear_slot_indicators()
+        port.write.assert_not_called()
+
     def test_send_command_formats_logs_and_writes_command(self):
         port = Mock(spec=serial.Serial)
         arduino = ArduinoCommunicator(

@@ -1,6 +1,6 @@
 # What's the Rule? Implementation plan
 
-**Current position — [Stage 3 implemented and verified](#stage-3-record).** The next step is Stage 4 design. Agree on the controller, visitor timers, device callbacks and reset handling before implementing them.
+**Current position — [Stage 4 implemented and verified in simulation](#stage-4-record).** The owner approved implementation following [Round 21](DESIGN.md#round-21--logging-and-the-main-loop). The next design discussion covers Stage 5, Arduino communication and hardware protection.
 
 [DESIGN.md](DESIGN.md) describes how the exhibit should behave. This plan records how each stage will be built, what the owner has approved and what has been verified.
 
@@ -10,12 +10,12 @@
 | --- | --- | --- | --- |
 | 1. Domain objects | Define `LocalizedText`, `Item`, `Rule` and `ExperimentDefinition`. | Construct the Animals experiment in Python and test its relationships without files or devices. | Complete, `cca3ed3` |
 | 2. Content loading | Load shared catalogs and experiment YAML, resolve references and build the UID lookup. | Load the [Animals example](DESIGN.md#5-domain-model-and-content-files). Resolve both elephant UIDs to one item, require explicit membership lists and preserve authored order. | Complete, `9361c70` |
-| 3. Experiment session | Implement a single play, its slot records, accepted tests, state transitions, answer selection and scoring. | Exercise correct and incorrect rounds, repeated detections and two physical copies in automated tests without hardware, a display or real-time waits. | Verified, awaiting owner commit |
-| 4. Controller and lifecycle | Coordinate startup, random experiment selection, timers, device events, display requests, restart and reset. | Run consecutive simulated rounds with controlled time. Check inactivity, result expiry and restart. A new session must wait for `ALL_SLOTS_CLEAR`. | Planned |
+| 3. Experiment session | Implement a single play, its slot records, accepted tests, state transitions, answer selection and scoring. | Exercise correct and incorrect rounds, repeated detections and two physical copies in automated tests without hardware, a display or real-time waits. | Complete, `34ff087` |
+| 4. Controller and lifecycle | Implement the main event loop, startup, random selection, timers, device events, display requests, restart and reset. | Run consecutive simulated rounds with controlled time. Check idle and busy input, expiry and shutdown. A new session must wait for `ALL_SLOTS_CLEAR`. | Verified in simulation, pending commit |
 | 5. Arduino communication and hardware protection | Settle the serial error protocol, lost tags, emergency release, missing confirmations and recovery. | Exercise normal and failing exchanges in Python and the firmware simulation. Verify the timeout cause, full release and final confirmation. | Planned |
 | 6. Slot indicators | Agree on wiring, light commands, firmware behavior and Python integration. | Verify each slot independently shows a match or nonmatch and that reset clears all indicators. | Planned |
 | 7. Display system | Choose the graphics library, implement display configuration, render artwork and trilingual content, and verify the mapping. | Preview every state using simulated data. Check all three example windows and all five button positions without an Arduino. | Planned |
-| 8. Application integration | Connect startup, shutdown, serial dispatch, timers and graphics in the running application. | Simulate a visitor interaction from startup through reset into the next round. Check that input, timers and rendering remain responsive with both idle and busy serial input. | Planned |
+| 8. Application integration | Connect the completed graphics, indicators and device recovery to the running application. | Simulate a visitor interaction from startup through reset into the next round. Check that input, timers and rendering remain responsive with both idle and busy serial input. | Planned |
 | 9. Deployment and exhibit commissioning | Set up the Pi, install and verify the firmware, check wiring and RFID mapping, align the display and tune timings. | Run complete visitor rounds on the installed exhibit and record results from the [installation checks](DESIGN.md#installation-check-for-button-order-and-alignment). | Planned |
 
 Stages 1–4 build on one another. After Stage 4, the hardware work in Stages 5–6 and the display work in Stage 7 can proceed independently. Stage 8 brings both together. Stage 9 verifies the installed system.
@@ -37,7 +37,7 @@ This section records the API committed in `cca3ed3`. See the [Stage 2 specificat
 
 ### Files and boundaries
 
-The owner chose `experiment_content.py` for the authored content shared by multiple plays. [experiment.py](conf_bias_engine/experiment.py) continues to hold `ConfBiasExperiment`.
+The owner chose `experiment_content.py` for the authored content shared by multiple plays. At Stage 1, `experiment.py` still held `ConfBiasExperiment`. Stage 4 replaced it with the [controller](conf_bias_engine/experiment_controller.py).
 
 | File | Purpose |
 | --- | --- |
@@ -103,8 +103,8 @@ Construct the [Animals example](DESIGN.md#5-domain-model-and-content-files) dire
 
 | File | Change |
 | --- | --- |
-| [config.yaml](config.yaml) | Add the single top-level value `content_dir: "content"`. Leave `logging` and `arduino` unchanged. |
-| [conf_bias_engine/utils/config.py](conf_bias_engine/utils/config.py) | Anchor `CONFIG_FILE_PATH` to the project and add `get_content_dir()`. Preserve support for explicit configuration paths in `get_config()`. |
+| [config.yaml](config.yaml) | Configure the content directory. Stage 4 moved this setting to `experiment.content_dir`. |
+| [conf_bias_engine/utils/config.py](conf_bias_engine/utils/config.py) | Anchor `CONFIG_FILE_PATH` to the project and resolve the content directory relative to it. Preserve support for explicit configuration paths in `get_config()`. |
 | [conf_bias_engine/experiment_content.py](conf_bias_engine/experiment_content.py) | Rename the Stage 1 fields and update both comparisons. Add frozen `ExperimentContent`. |
 | [conf_bias_engine/content_loader.py](conf_bias_engine/content_loader.py) | Add `load_content`, the private helpers below and `ContentLoadError`. Use the existing PyYAML dependency. |
 | [items.yaml](content/items.yaml), [rules.yaml](content/rules.yaml), [birds_and_animals.yaml](content/experiments/birds_and_animals.yaml) | Supply the [Animals example](DESIGN.md#5-domain-model-and-content-files) with illustrative UIDs, image paths and translations. Artwork and other experiments come later. |
@@ -114,15 +114,9 @@ Construct the [Animals example](DESIGN.md#5-domain-model-and-content-files) dire
 
 ### Configuration and public interface
 
-The only new application setting is a scalar at the root of `config.yaml`.
+Stage 2 introduced the content directory setting. The [current experiment configuration](#stage-4-timing-configuration) groups it with the visitor timers. In `utils/config.py`, `CONFIG_FILE_PATH` points to the repository's `config.yaml`. The loader preserves absolute paths and resolves relative paths against `CONFIG_FILE_PATH.parent`. Moving the project to the Pi leaves `"content"` pointing at the directory beside `config.yaml`.
 
-```yaml
-content_dir: "content"
-```
-
-In `utils/config.py`, set `CONFIG_FILE_PATH` to `Path(__file__).resolve().parents[2] / "config.yaml"`. The default points to the repository root. `get_content_dir() -> Path` reads the top-level value. Keep an absolute path as supplied and resolve a relative path against `CONFIG_FILE_PATH.parent`. For example, moving the project to the Pi leaves `"content"` pointing at the directory beside `config.yaml`. The configured log file's path behavior is outside this change.
-
-The public entry point is `load_content(content_dir: Path) -> ExperimentContent`. The intended startup call is `load_content(get_content_dir())`. The caller chooses when to load and retains the result across plays. Stage 2 tests the two functions independently and together without changing application startup.
+The public entry point is `load_content(content_dir: Path) -> ExperimentContent`. Stage 4 startup calls `load_content(experiment_config.content_dir)` once and retains the result across plays.
 
 ### Model changes
 
@@ -188,7 +182,7 @@ Use `unittest` and temporary YAML directories for automated tests. Keep the repo
 | Try to replace entries in each lookup or reassign a field. | Lookup writes raise `TypeError`. Assignment to the frozen result raises `FrozenInstanceError`. |
 | Exercise each failure above, including a broken second experiment after a valid first file. | One descriptive error log and a `ContentLoadError` identify the cause. No partial collection escapes. |
 | Run the revised Stage 1 tests, the new tests and the full regression suite. | Membership and scoring use stable names. Existing communication tests still pass. |
-| Separately load the starter files using `load_content(get_content_dir())`. | Six items, five rules, one experiment and four UID entries. Both elephant UIDs point to `items_by_name["elephant"]`. The correct rule is the same object as option 1 and `rules_by_name["animals"]`. |
+| Separately load the starter files using `load_content(get_experiment_config().content_dir)`. | Six items, five rules, one experiment and four UID entries. Both elephant UIDs point to `items_by_name["elephant"]`. The correct rule is the same object as option 1 and `rules_by_name["animals"]`. |
 
 ### Stage 2 record
 
@@ -197,7 +191,7 @@ Use `unittest` and temporary YAML directories for automated tests. Keep the repo
 | Design and approval | The owner approved the specification after [Round 11](DESIGN.md#round-11--content-loading) and [Round 12](DESIGN.md#round-12--content-names-paths-and-errors), then explicitly requested implementation. |
 | Implementation | Added the configurable content directory, renamed model fields, starter files, shared catalogs, UID lookup and loader error handling. Startup integration remains deferred. |
 | Automated verification | All 28 model, configuration and loader tests passed. The full suite passed all 52 tests, including 24 serial and firmware tests. |
-| Starter content | Ran `load_content(get_content_dir())` from the repository's parent directory. It loaded six items, five rules, one experiment and four UID entries. Both elephant tags resolved to the same item. The correct rule was the shared `animals` object at `options[1]`. The check required no artwork, serial connection or application logging setup. |
+| Starter content | Loaded the configured content from the repository's parent directory. It included six items, five rules, one experiment and four UID entries. Both elephant tags resolved to the same item. The correct rule was the shared `animals` object at `options[1]`. The check required no artwork, serial connection or application logging setup. |
 | Commit | `9361c70` — Load experiment content and RFID lookups from YAML |
 
 ## Stage 3 design
@@ -257,14 +251,158 @@ The session computes `phase` on access. The controller receives the accepted obj
 | Additional check | Exercised all 30 combinations of slot order and answer button with the starter definition. A different tag in an occupied slot preserved the original record and count in every case. |
 | Regression suite | All 64 tests passed, including the 52 existing content, configuration, communication and firmware tests. The session check ran without initializing the Arduino or application logger. |
 | Remaining integration | Controller callbacks, timers and reset handling belong to Stage 4. The running application and firmware are unchanged. |
-| Commit | Awaiting owner commit. |
+| Commit | `34ff087` — Implemented experiment session logic |
+
+## Stage 4 design
+
+**Goal.** Coordinate successive plays using the loaded `ExperimentContent`, the existing `ExperimentSession` and the [lifecycle rules](DESIGN.md#6-experiment-lifecycle). Exercise the controller and main loop with simulated serial input before hardware and graphics integration.
+
+### Confirmed controller decisions
+
+| Component | Agreed behavior |
+| --- | --- |
+| Controller | [ExperimentController](conf_bias_engine/experiment_controller.py) replaces `ConfBiasExperiment` from `experiment.py`. [Main](conf_bias_engine/main.py) creates the controller. The session stays private. |
+| Startup | `start()` registers the reset, tile detection, answer button and all-clear callbacks before requesting the initial full release. It returns while waiting for clearance. |
+| Event loop | In Stage 4, `Main` drives the loop. A background thread reads serial lines. The main thread dispatches queued events in order and checks timers. The same thread will service graphics when available. |
+| Reset | Keep `_resetting: bool` on the controller. Follow the [reset sequence](DESIGN.md#reset-sequence) at startup and on restart or expiry. Wait for `ALL_SLOTS_CLEAR`. If it arrives outside reset, log a warning and ignore it. The communicator already logs individual releases. |
+| Timing | Use one `_deadline: float \| None`. No deadline runs during reset or in `READY`. Each accepted test renews inactivity. An accepted answer replaces that deadline with the result deadline. |
+| Expiration | Check the deadline in `update()` and before processing each tile or answer. When `now >= _deadline` for an active deadline, begin reset and ignore that input. Use processing time now. [Receipt timestamps](DESIGN.md#future-option--timestamp-serial-events) are a documented future option. |
+| Time and selection | Accept a clock function defaulting to `time.monotonic` and a selection function defaulting to `random.choice`. Choose from the entire definition pool after reset. Tests can supply a controllable clock and a predetermined sequence of choices. |
+| Slot eligibility | Extract the phase, index and empty-slot checks in [experiment_session.py](conf_bias_engine/experiment_session.py) into `can_test_slot(slot_index: int) -> bool`. Reuse this method inside `test_tile()` and in the controller before lookup. The method leaves the session unchanged. |
+| Tile input | Ignore ineligible detections, including unknown tags in occupied slots. For an eligible empty slot, look up the UID, warn and request a single release if unknown, or pass the recognized item and UID to the session. |
+| Display and indicators | Use `LoggingDisplay` in the application. Verify the [agreed requests](DESIGN.md#round-19--controller-dependencies-and-outputs) with `spec_set` mocks in controller tests. Declare the two indicator methods in [arduino.py](conf_bias_engine/arduino.py) for IDE support. Hardware commands belong to Stage 6 and graphics to Stage 7. |
+
+### ExperimentController interface
+
+The constructor stores six dependencies. Only `start()` and `update()` are public operations. There are no public properties.
+
+```python
+def __init__(
+    self,
+    arduino: ArduinoCommunicator,
+    display,
+    content: ExperimentContent,
+    config: ExperimentConfig,
+    clock: Callable[[], float] = time.monotonic,
+    choose: Callable[[Sequence[ExperimentDefinition]], ExperimentDefinition] = random.choice,
+) -> None: ...
+
+def start(self) -> None: ...
+def update(self) -> None: ...
+```
+
+The controller imports `ArduinoCommunicator` directly. Its tile and answer callbacks use `self._session` after checking for reset and session availability. The controller uses only the three agreed display methods.
+
+**Logging.** Define `LOGGER = logging.getLogger("experiment")` in [utils/logging.py](conf_bias_engine/utils/logging.py). Move configuration and handler setup into `setup_logger() -> None`, which configures that same object. Call it once in the entry point of [main.py](conf_bias_engine/main.py) before constructing `Main`. Use the shared `LOGGER` import throughout, including in the [content loader](conf_bias_engine/content_loader.py), controller and development display. Remove the logging configuration patch around the import in [test_arduino.py](conf_bias_engine/tests/test_arduino.py).
+
+| Private fields | Purpose |
+| --- | --- |
+| `_arduino`, `_display` | Register callbacks, issue release and indicator requests, and present each screen. |
+| `_content`, `_config` | Reuse the catalogs, experiment pool and configured durations across plays. |
+| `_clock`, `_choose` | Read monotonic time and select a definition from the full pool. |
+| `_session` | Initially `None`. Keep the outgoing session through reset and replace it on a valid all-clear. |
+| `_resetting` | Initially `False`. Set before requesting release and clear when the new session is ready. |
+| `_deadline` | Initially `None`. Hold one absolute expiration time for inactivity or the result. |
+
+### Event handling
+
+`start()` registers the four callbacks below before invoking `_begin_reset()`. Repeated starts during reset or play do nothing. `update()` checks the current deadline and calls `_begin_reset()` on expiry. The two gameplay callbacks call `update()` first, then ignore input during reset or without a session.
+
+| Private method | Trigger and behavior |
+| --- | --- |
+| `_begin_reset()` | Shared by startup, the `RESET` callback and expiration. Ignore a repeated reset. Set the reset flag, cancel the deadline, call `clear_slot_indicators()` and request `release_all_tiles()`. |
+| `_on_all_slots_clear()` | Warn and return unless resetting. Choose a definition, create a fresh session, leave reset and call `show_instructions(definition)`. Keep `READY` untimed. |
+| `_on_tile_detected(slot_index: int, uid: str)` | Check eligibility, resolve the UID and route unknown tags to warning and single-slot release. For each accepted test call `set_slot_indicator(slot_index, test.fits)` and renew inactivity. On test three call `show_choices(definition)`. |
+| `_on_button_pressed(button_index: int)` | Ignore a rejected press. For the first accepted rule, compute `correct` using the definition, call `show_result(definition, selected_rule, correct)` and replace inactivity with the result deadline. |
+
+The Arduino stubs `set_slot_indicator(self, slot_index: int, fits: bool) -> None` and `clear_slot_indicators(self) -> None` send no serial traffic. Stage 6 will implement the commands. Controller tests use mocks restricted to `ArduinoCommunicator` and `LoggingDisplay` to check arguments and call order.
+
+### Stage 4 timing configuration
+
+The [configuration file](config.yaml) groups the content directory and visitor intervals together.
+
+```yaml
+experiment:
+  content_dir: "content"
+  inactivity_timeout_seconds: 30
+  end_of_experiment_timeout_seconds: 10
+```
+
+[utils/config.py](conf_bias_engine/utils/config.py) exposes the following interface.
+
+```python
+@dataclass
+class ExperimentConfig:
+    content_dir: Path
+    inactivity_timeout_seconds: float
+    end_of_experiment_timeout_seconds: float
+
+
+def get_experiment_config() -> ExperimentConfig: ...
+```
+
+All three settings are required. `get_experiment_config()` resolves the content path when loading the experiment settings. The dataclass validates both intervals as finite positive numbers in `__post_init__()`. Startup reports invalid settings before opening the serial port.
+
+These provisional values support simulation. The first tile can remain held across three inactivity intervals and the result interval. The current firmware releases individual magnets after 15 seconds. Address that mismatch in Stage 5 before live testing.
+
+The `arduino` section has two independent, required timeouts. `get_arduino_config()` loads both into `ArduinoConfig`, using the same finite positive seconds check as `ExperimentConfig`. `Main` stores the full configuration in `self._ard_config` and passes `serial_read_timeout_seconds` to `serial.Serial` when opening the port. The communicator preserves the supplied port's timeout.
+
+### Stage 4 main loop
+
+The reader is the only worker thread. The main thread runs the controller and handles events.
+
+| File | Responsibility |
+| --- | --- |
+| [main.py](conf_bias_engine/main.py) | Read the experiment and Arduino settings and call `load_content(experiment_config.content_dir)` before opening serial. The loader already logs `ContentLoadError`. Exit with a nonzero status on failure. Construct the communicator, display and controller once. |
+| [arduino.py](conf_bias_engine/arduino.py) | Separate the reader lifecycle from event dispatch. Keep the existing serial framing, partial-line buffer, ordered queue, callbacks and end marker. |
+| `experiment_controller.py` | Register callbacks and request the initial release in `start()`. Keep the expiry check in both `update()` and the gameplay callbacks. |
+| [logging_display.py](conf_bias_engine/logging_display.py) | `Main` constructs the temporary `LoggingDisplay` and passes it to the controller. It logs `show_instructions(definition)`, `show_choices(definition)` and `show_result(definition, selected_rule, correct)`. |
+
+#### Communicator methods
+
+- `start_reader() -> None` starts the existing serial reader and retains its thread handle.
+- `process_next_event(timeout_seconds: float = 0.0) -> bool` dispatches at most one event on the caller's thread. It returns `True` after dispatch or an idle wait, and `False` on the end marker after earlier events have been consumed. A zero timeout gives a nonblocking poll.
+- `stop_reader() -> None` signals shutdown and joins the reader. Preserve the reader's existing responsibility for closing the port once. Cover failure before the worker starts separately.
+
+Remove `read_loop()` and `_process_events()`. Update `Main.run()` and the communicator tests to use these three methods.
+
+```python
+def run(self) -> None:
+    try:
+        self.arduino.start_reader()
+        self.controller.start()
+        while self.arduino.process_next_event(
+            timeout_seconds=self._ard_config.event_queue_timeout_seconds
+        ):
+            self.controller.update()
+    finally:
+        self.arduino.stop_reader()
+```
+
+The configured queue wait (currently 10 ms) applies only to an empty queue. An event wakes the loop immediately. Every dispatched event gives timers a turn even when the queue stays busy. The background reader uses the separate serial read timeout (currently 250 ms).
+
+**Shutdown.** Preserve existing behavior. The reader logs read failures, queues the end marker and closes the port. The main thread dispatches earlier events in order while callbacks succeed. Write exceptions continue to propagate. The loop always requests shutdown and joins the reader in `finally`.
+
+### Stage 4 record
+
+| Checkpoint | Result |
+| --- | --- |
+| Approval | The owner approved the Stage 4 scope following [Round 21](DESIGN.md#round-21--logging-and-the-main-loop). Serial failure handling remains in Stage 5. |
+| Controller | [Eight tests](conf_bias_engine/tests/test_experiment_controller.py) exercised registered callbacks with a controlled clock and chooser. They cover startup, restarts, both answers, unknown and repeated tags, ignored inputs, display and indicator calls, deadline precedence, unexpected all-clear warnings and consecutive plays. |
+| Configuration and logging | Temporary YAML files covered whole and fractional durations, missing settings and invalid values. A fresh Python process imported the application without reading configuration or opening a log file. Startup configured the shared logger once. |
+| Main loop and serial | [Application tests](conf_bias_engine/tests/test_main.py) and [communicator tests](conf_bias_engine/tests/test_arduino.py) covered idle and busy queues, partial lines, ordered main-thread callbacks, indicator stubs, startup and dispatch failures, Ctrl+C, disconnection and a single port close. |
+| Starter content | Ran the application with a simulated port, a controlled clock and the project YAML. Birds scored incorrect and Animals scored correct. A manual restart, an idle result timeout and an inactivity timeout during sustained input each led to another all-clear and fresh instructions. Only the unknown tag in an eligible slot triggered a single release. |
+| Regression suite | All 86 tests passed before the Arduino timeout configuration change using `python -B -m unittest discover -s conf_bias_engine/tests`, including the host C++ simulations. |
+| Arduino timeout configuration | Updated tests for required settings, validation, serial port setup and the main loop's queue wait. The owner will run the updated suite. |
+| Content directory | Moved `content_dir` under `experiment` and removed the separate configuration read. Updated the path, controller and startup tests. The owner will run the updated suite. |
+| Remaining work | The firmware is unchanged. Verify the hardware cutoff and serial failure policy in Stage 5 before physical testing. Slot lights and graphics remain in Stages 6 and 7. |
+| Commit | Pending owner review and commit. |
 
 ## Dependencies to revisit
 
-- **Stage 4.** [Main](conf_bias_engine/main.py) currently opens a real serial port and calls the blocking `ArduinoCommunicator.read_loop()`. Settle ownership of session and timer logic before connecting the live event loop.
-- **Stage 4.** Follow the [reset sequence](DESIGN.md#reset-sequence). Only `ALL_SLOTS_CLEAR` completes a reset. The communicator logs `TILE_RELEASED` independently. The controller needs no per-tile callback, expected-release list or warning for missing individual reports.
+- **Stage 5.** Decide how to propagate serial read failures to the main thread, handle failed writes, report errors and recover or exit. Include the case where a callback tries to write after the reader has closed the port.
 - **Stage 5.** The [protocol file](serial_protocol.json) and [firmware](arduino_controller/serial_handler.cpp) disagree on error events. The [slot timer](arduino_controller/tile_slot.cpp) currently releases one slot after 15 seconds. Resolve the permissible hardware hold time, the coordinated emergency release and `TAG_LOST` handling before the physical demo.
 - **Stage 5.** Have [ArduinoCommunicator](conf_bias_engine/arduino.py) validate incoming slot and answer button indices. Log a warning and skip the callback when a serial event contains an out-of-range index.
 - **Stage 6.** The [schematic](electronics_design/easyEDA_files/conf-bias.json) assigns D4 to LED1. The [firmware](arduino_controller/arduino_controller.h) uses D4 for RFID reset. Confirm the installed wiring and resolve the discrepancy before driving the indicators.
 - **Stage 7.** Use the [agreed display geometry](DESIGN.md#4-software-architecture). The detailed main window questions from Round 8 remain deferred.
-- **Stage 8.** Preserve the ordered callbacks, partial-line handling and shutdown behavior covered by the [communicator tests](conf_bias_engine/tests/test_arduino.py). Reuse the [verification scenarios](DESIGN.md#8-verification-plan) across stages.
+- **Stage 8.** Connect graphics and the completed hardware interfaces to the Stage 4 loop. Verify responsiveness under idle and sustained serial traffic and preserve the behavior covered by the [communicator tests](conf_bias_engine/tests/test_arduino.py). Reuse the [verification scenarios](DESIGN.md#8-verification-plan) across stages.

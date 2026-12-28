@@ -45,13 +45,17 @@ class ExperimentSession:
             return SessionPhase.TESTING
         return SessionPhase.CHOOSING
 
+    def can_test_slot(self, slot_index: int) -> bool:
+        """Check eligibility before resolving the detected UID."""
+        return (
+            self.phase in (SessionPhase.READY, SessionPhase.TESTING)
+            and 0 <= slot_index < len(self._slots)
+            and self._slots[slot_index] is None
+        )
+
     def test_tile(self, slot_index: int, uid: str, item: Item) -> TileTest | None:
         """Record a test in an empty slot, returning None for ignored detections."""
-        if self.phase not in (SessionPhase.READY, SessionPhase.TESTING):
-            return None
-        if not 0 <= slot_index < len(self._slots):
-            return None
-        if self._slots[slot_index] is not None:
+        if not self.can_test_slot(slot_index):
             return None
 
         test = TileTest(item=item, uid=uid, fits=self._definition.correct_rule.accepts(item))

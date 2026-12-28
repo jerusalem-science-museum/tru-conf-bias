@@ -1,10 +1,13 @@
-import logging
 import sys
-from enum import Enum, auto
 import time
+import logging
 import functools
+from enum import Enum, auto
 
 from conf_bias_engine.utils.config import get_logging_config
+
+
+LOGGER = logging.getLogger("experiment")
 
 
 class OutputTarget(Enum):
@@ -18,7 +21,11 @@ def _parse_level(level_name: str) -> int:
     return getattr(logging, level_name.upper(), logging.INFO)
 
 
-def setup_logger(name: str = "experiment") -> logging.Logger:
+def setup_logger() -> None:
+    """Configure the shared logger once at application startup."""
+    if LOGGER.handlers:
+        return
+
     log_cfg = get_logging_config()
 
     level = _parse_level(log_cfg.level)
@@ -33,11 +40,7 @@ def setup_logger(name: str = "experiment") -> logging.Logger:
     else:
         output = OutputTarget.BOTH
 
-    logger = logging.getLogger(name)
-    logger.setLevel(level)
-
-    if logger.handlers:
-        return logger
+    LOGGER.setLevel(level)
 
     fmt = "%(asctime)s - %(levelname)s - %(funcName)s() - %(message)s"
     datefmt = "%Y-%m-%d %H:%M:%S"
@@ -48,14 +51,12 @@ def setup_logger(name: str = "experiment") -> logging.Logger:
     if output in (OutputTarget.FILE, OutputTarget.BOTH):
         file_handler = logging.FileHandler(logfile, mode=file_mode, encoding="utf-8")
         file_handler.setFormatter(formatter)
-        logger.addHandler(file_handler)
+        LOGGER.addHandler(file_handler)
 
     if output in (OutputTarget.STDOUT, OutputTarget.BOTH):
         stream_handler = logging.StreamHandler(sys.stdout)
         stream_handler.setFormatter(formatter)
-        logger.addHandler(stream_handler)
-
-    return logger
+        LOGGER.addHandler(stream_handler)
 
 
 def timed(func):
@@ -67,7 +68,3 @@ def timed(func):
         return result
 
     return wrapper
-
-
-# Default logger you can import directly
-LOGGER = setup_logger()

@@ -52,6 +52,17 @@ class ExperimentSessionTests(unittest.TestCase):
         for field in ("slots", "selected_rule", "test_count"):
             self.assertFalse(hasattr(self.session, field))
 
+    def test_can_test_slot_checks_bounds_and_occupancy_without_recording_a_test(self):
+        self.assertFalse(self.session.can_test_slot(-1))
+        self.assertFalse(self.session.can_test_slot(3))
+        for slot in (2, 0, 1):
+            self.assertTrue(self.session.can_test_slot(slot))
+            self.assertIsNotNone(self.session.test_tile(slot, "00123456", self.parrot))
+            self.assertFalse(self.session.can_test_slot(slot))
+        self.assertIs(self.session.phase, SessionPhase.CHOOSING)
+        self.session.select_answer(1)
+        self.assertFalse(any(self.session.can_test_slot(slot) for slot in range(3)))
+
     def test_each_slot_order_counts_matches_and_nonmatches(self):
         tiles = (self.parrot, self.elephant, self.tree)
         phases = (SessionPhase.TESTING, SessionPhase.TESTING, SessionPhase.CHOOSING)

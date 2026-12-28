@@ -17,7 +17,6 @@ class ArduinoCommunicator:
         field_separator: str = " ",
     ) -> None:
         self._ser = ser
-        self._ser.timeout = 0.25  # Let an idle reader notice a stop request.
         self._logger = LOGGER
         self._stop_requested = Event()
         self._serial_encoding = encoding
@@ -25,6 +24,7 @@ class ArduinoCommunicator:
         self._serial_field_separator = field_separator
 
         self._events_queue: Queue[str | None] = Queue()
+        self._reader = Thread(target=self._read_serial_lines, name="arduino-reader")
         self._reset_callback: Callable[[], None] | None = None
         self._on_button_pressed_callback: Callable[[int], None] | None = None
         self._on_tile_detected_callback: Callable[[int, str], None] | None = None
@@ -58,15 +58,35 @@ class ArduinoCommunicator:
         """Report completion of a full release, even when no tiles were held."""
         self._on_all_slots_clear_callback = callback
 
-    def read_loop(self) -> None:
-        """Read serial data in the background and handle events on the calling thread."""
-        reader = Thread(target=self._read_serial_lines, name="arduino-reader")
-        reader.start()
+    def start_reader(self) -> None:
+        """Start reading serial lines in the background."""
+        self._reader.start()
+
+    def process_next_event(self, timeout_seconds: float = 0.0) -> bool:
+        """Dispatch one event or wait until timeout. Only the reader's end marker returns False."""
         try:
-            self._process_events()
-        finally:
-            self._stop_requested.set()
-            reader.join()
+            event = self._events_queue.get(timeout=timeout_seconds)
+        except Empty:
+            return True
+        if event is None:
+            return False
+        self._handle_event(event)
+        return True
+
+    def stop_reader(self) -> None:
+        """Ask the reader to close the port and wait for it to finish."""
+        self._stop_requested.set()
+        if self._reader.ident is None:
+            # If the thread failed to start, it cannot close the port itself.
+            self._ser.close()
+        else:
+            self._reader.join()
+
+    def set_slot_indicator(self, slot_index: int, fits: bool) -> None:
+        """TODO Stage 6. Indicate whether the tile fits the rule."""
+
+    def clear_slot_indicators(self) -> None:
+        """TODO Stage 6. Turn off all slot indicators."""
 
     def release_tile(self, slot_index: int) -> None:
         """Turn off the magnet in the given slot to release the tile."""
@@ -103,18 +123,6 @@ class ArduinoCommunicator:
         finally:
             self._events_queue.put(None)  # Wake the consumer after the last queued event.
             self._ser.close()
-
-    def _process_events(self) -> None:
-        """Handle queued events on the calling thread in arrival order."""
-        while True:
-            try:
-                # A timed wait lets Ctrl+C interrupt an idle consumer on Windows.
-                event = self._events_queue.get(timeout=0.5)
-            except Empty:
-                continue
-            if event is None:
-                return
-            self._handle_event(event)
 
     def _handle_event(self, event: str) -> None:
         # TODO: should we add a break or return at every case's end?

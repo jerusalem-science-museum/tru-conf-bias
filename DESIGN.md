@@ -2,13 +2,13 @@
 
 ## Where to resume
 
-**Current — Stage 3 implemented and verified.** The [Stage 3 record](IMPLEMENTATION_PLAN.md#stage-3-record) covers the session and its tests. Resume with Stage 4 design using the grilling skill. Review the controller proposal in section 4 and the timing and reset rules in section 6. Agree on the interfaces, configuration and tests with the owner before implementation.
+**Current — Stage 4 implemented and verified in simulation.** [Round 21](#round-21--logging-and-the-main-loop) settled the final design. The [Stage 4 record](IMPLEMENTATION_PLAN.md#stage-4-record) covers verification and the remaining hardware work. The next design discussion is Stage 5, Arduino communication and hardware protection.
 
 | Checkpoint | Where things stand |
 | --- | --- |
-| Agreed design | Sections 5–6 describe shared catalogs, immutable experiment definitions and one session per play. The session has four phases. The controller will handle the fifth exhibit state, `RESETTING`, along with visitor timers. Section 4's controller arrangement remains a proposal. |
-| Implemented | The [content model](conf_bias_engine/experiment_content.py) handles membership and scoring. The [loader](conf_bias_engine/content_loader.py) builds shared catalogs and UID lookups. The [session](conf_bias_engine/experiment_session.py) records tile tests, computes the phase and accepts one answer. Application startup is unchanged. Commit `d1b985b` adds the full-release exchange in section 7, including `ALL_SLOTS_CLEAR`. |
-| Verified | All 64 tests passed, including 12 session tests, 28 content and configuration tests and 24 serial and firmware tests. Two plays using the starter YAML confirmed correct and incorrect answers. The Arduino Nano sketch compiled in the earlier serial work. The firmware has yet to be uploaded and tested on the physical exhibit. |
+| Agreed design | Sections 5–6 describe shared catalogs, immutable experiment definitions and one session per play. The session has four phases. The [controller](conf_bias_engine/experiment_controller.py) handles the fifth exhibit state, `RESETTING`, along with visitor timers. |
+| Implemented | [Main](conf_bias_engine/main.py) loads the content and settings before opening serial. It runs the event loop and connects the controller to the communicator and [logging display](conf_bias_engine/logging_display.py). Each new session waits for `ALL_SLOTS_CLEAR`. |
+| Verified | All 86 tests passed before the Arduino timeout and content path configuration changes. A simulated serial connection exercised the running application with the starter YAML, both answer outcomes, a manual reset, both visitor timeouts and a final all-clear. The updated configuration tests and physical hardware checks remain pending. |
 | Still open | Section 9 tracks deferred work. The slot lights need a command, `TAG_LOST` handling is undecided and the current 15-second per-slot firmware cutoff still needs the planned emergency release behavior. |
 
 The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) is in this repository. The original HTML demo, `מה הכלל_ (גרסת ניסיון) (2).html`, sits one directory above it in the local workspace. Section 3 records which prototype behaviors were adopted or deferred.
@@ -22,7 +22,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 ## 2. Exhibit behavior
 
 1. On startup, run the hardware release sequence in `RESETTING`. Once it completes, enter `READY` with three examples in separate windows on one display. A fourth region shows the instructions. Present text in Hebrew, Arabic and English together. Wait indefinitely for the first accepted tile.
-2. Accept one recognized tile in each of the three slots, in any order. Two slots count as two tests even if they report the same UID. The Arduino holds each detected tile with its electromagnet. If a UID is unknown, Python logs a warning and requests release of that slot. The unrecognized tile consumes no test.
+2. Accept one recognized tile in each of the three slots, in any order. Two slots count as two tests even if they report the same UID. The Arduino holds each detected tile with its electromagnet. In an eligible empty slot, an unknown UID triggers a warning and a request to release that slot. It consumes no test. Ignore all further detections in an occupied slot.
 3. For each accepted tile, Python records the tile and its result in the corresponding slot. It tells the Arduino to light that slot green for a match or red for a nonmatch. Both outcomes count as tests. Each slot contributes at most one test per session.
 4. After the third test, replace the instructions with five possible rules in the authored order. Each physical button selects the corresponding row.
 5. Accept one answer and reveal the correct rule. Keep all tiles held and their indicators lit through the result.
@@ -160,7 +160,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | --- | --- | --- | --- |
 | Q1. How is content loaded? | A loader class or functions. | Use a public `load_content` function and focused helpers in `content_loader.py`. | Loading runs once at startup. The loaded data outlives the loader. |
 | Q2. What does the loader return? | Only experiments and the UID lookup, or all four collections. | Return one frozen `ExperimentContent` data class holding the item catalog, rule catalog, experiment tuple and UID lookup. | Lookups and definitions share the same item and rule objects. |
-| Q3. How is the content directory found? | A default in Python or a setting in `config.yaml`. | Round 12 chose a top-level `content_dir` setting. | Both machines can use the same relative path. |
+| Q3. How is the content directory found? | A default in Python or a setting in `config.yaml`. | Round 12 chose a configurable path. Stage 4 grouped it under `experiment`. | Both machines can use the same relative path. |
 | Q4. Which experiments are loaded? | An explicit list or directory discovery. | Load all `.yaml` files directly in `experiments/`, sorted by filename. Use the key declared inside each experiment file for its identity. | The order is reproducible. Random selection remains a later responsibility. |
 | Q5. Which content ships in Stage 2? | Test data only or starter files in the repository. | Include the Animals example, both catalogs and the illustrative UIDs. The owner will add more files and artwork later. | The loader stores paths without opening images. |
 | Q6. What happens on a load failure? | Skip broken content or stop startup. | Log a descriptive error and stop the program if loading fails. Never return a partial collection. | A missing file, malformed YAML, unresolved experiment reference or empty experiment pool must be visible to the operator. |
@@ -172,8 +172,8 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Question | Alternatives considered | Decision | Rationale and implications |
 | --- | --- | --- | --- |
 | Q1. How do we distinguish authored names, translated text and RFID tags? | Keep Stage 1's `id` fields or rename them consistently. | Use `name` for the stable key of each item, rule and experiment. Use `Rule.text` for translations. Apply the change to Python, YAML, lookups and tests. | A name identifies content. A UID identifies a physical copy. The artwork still contains the visible item labels. |
-| Q2. Where does the content path belong? | Nested settings or a single top-level value. | Set `content_dir: "content"` in `config.yaml`. Allow an absolute path or resolve a relative path from the configuration file's directory. | One setting works on Windows and the Pi. |
-| Q3–4. Who locates the files? | Rely on the working directory or anchor configuration in the project. | Locate `config.yaml` from `utils/config.py`. Pass the result of `get_content_dir()` explicitly to `load_content(content_dir)`. | Tests can choose a directory without modifying application settings. |
+| Q2. Where does the content path belong? | Nested settings or a single top-level value. | Originally a top-level setting, the path now lives at `experiment.content_dir` alongside the visitor timers. | One setting works on Windows and the Pi. |
+| Q3–4. Who locates the files? | Rely on the working directory or anchor configuration in the project. | Locate `config.yaml` from `utils/config.py`. Pass the resolved path explicitly to `load_content(content_dir)`. | Tests can choose a directory without modifying application settings. |
 | Q5–6. Where do the catalogs live? | Expose mutable dictionaries or publish read-only lookups. | Define frozen `ExperimentContent` in `experiment_content.py`. Use `Mapping` annotations and `MappingProxyType` views of the three dictionaries. Keep experiments in a tuple. | Callers can look up shared objects without replacing entries. |
 | Q7. Who reports a failed load? | Exit from the loader or leave process control to startup. | The loader logs one descriptive error using the `experiment` logger and raises `ContentLoadError`. When integrated, startup catches it and exits with a nonzero status. | Stage 2 can test failure behavior independently of `Main`, the serial port and logging setup. |
 | Q8. What if a rule names an unknown item? | Accept all member strings or resolve each against the item catalog. | Treat an unknown member as a fatal loading error. | A typo must not silently change which tiles fit. |
@@ -218,6 +218,56 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q2. How should the session count tests? | Count occupied positions on every phase query or maintain a private counter. | Start `_test_count` at zero and increment it once after storing a test in an empty slot. | Both matches and nonmatches count. Ignored inputs leave the counter unchanged. |
 | Q3. How should a session be verified? | Use the installed exhibit or exercise one play in memory. | Use in-memory definitions to test input handling, phase transitions, scoring and independent plays. | The owner approved the verification plan and implementation. See the [Stage 3 results](IMPLEMENTATION_PLAN.md#stage-3-record). |
 
+### Round 17 — Controller architecture
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Which class coordinates play? | Extend the existing class or introduce a separate controller. | Rename `ConfBiasExperiment` to `ExperimentController` and `experiment.py` to `experiment_controller.py` during Stage 4. | One controller coordinates successive sessions. Update the import and construction in `Main` with the rename. |
+| Q2. How should startup and event handling work? | A dispatch thread, constructor callbacks, periodic checks in the existing loop or a main loop that processes queued events. | Round 18 chose the main loop. | Idle periods still need timer checks. The existing reader thread queues serial lines and the calling thread dispatches them in order. |
+| Q3. How does the controller represent reset? | Extend the session enum or keep reset in the controller. | Use a private `_resetting: bool` field in the controller. | Startup can reset without a session. Ignore gameplay and repeated restarts during reset. Only `ALL_SLOTS_CLEAR` completes it. |
+| Q4 and Q9. How should time and selection work? | Timer threads or a deadline checked on the event thread. Fixed or replaceable time and selection functions. | Use one optional monotonic deadline. Accept clock and chooser functions defaulting to `time.monotonic` and `random.choice`. | The visitor timers are mutually exclusive. Tests can advance time and select definitions deterministically. |
+| Q5. Which takes precedence at expiry? | Expire first, process gameplay first or use the event's receipt time. | Round 18 chose expiration first. | The current serial queue contains text without receipt timestamps. |
+| Q6. What timing settings belong in configuration? | Tune the inactivity and result intervals separately. | Add `ExperimentConfig` and the [two provisional intervals](IMPLEMENTATION_PLAN.md#stage-4-timing-configuration) under `experiment`. | Use 30 seconds for inactivity and 10 seconds for the result in simulation. Hardware timing still requires Stage 5 review. |
+| Q7. What display and indicator code belongs in Stage 4? | Agree on the requests now or defer their interfaces to the hardware and display stages. | Round 18 chose to test controller requests with mocks. | The controller must be testable without an installed screen or lights. |
+| Q8. What if an occupied slot reports a different UID? | Release an unrecognized tile immediately or check slot eligibility first. | Ignore all detections for an occupied slot, including unknown UIDs. Round 18 agreed on the eligibility check. | An ignored event must never release an accepted tile or renew the deadline. |
+
+### Round 18 — Event loop and controller inputs
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. Who drives the live event loop? | Dispatch on another thread, rely on callbacks alone, add periodic checks to the communicator or let `Main` drive the loop. | Choose option D. Keep the background serial reader. `Main` will process queued events and check timers on the main thread. | The controller handles inputs in order and can check deadlines even when the Arduino is silent. The owner subsequently moved this loop from Stage 8 to Stage 4. |
+| Q2. What starts the controller? | Register callbacks during construction or explicitly start the exhibit. | `start()` registers callbacks and initiates the startup reset. `update()` checks for expiration. | Stage 4 tests can exercise both operations with a controlled clock. |
+| Q3. When is gameplay too late? | Prioritize expiration or accept the next input first. | Compare the processing time with the active deadline before each gameplay input. At or beyond the deadline, reset and ignore the input. | This keeps the cutoff consistent even when several events are waiting. [Receipt timestamps](#future-option--timestamp-serial-events) remain a future alternative. |
+| Q4. What should Stage 4 test for lights and graphics? | Wait for the devices or verify the requests independently. | Implement the controller's calls and verify them using mocks. | Stage 6 supplies the actual indicator commands and Stage 7 supplies graphics. |
+| Q5. How can the controller check a slot before looking up a tag? | Expose slot records, duplicate the state or ask the session. | Add `ExperimentSession.can_test_slot(slot_index) -> bool`. Reuse it in `test_tile()`. | Unknown tags have no `Item` to pass to `test_tile()`. Checking eligibility first protects occupied slots without exposing their contents. |
+
+### Round 19 — Controller dependencies and outputs
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1 and Q4. How should we represent unfinished outputs? | Use mocks, placeholder implementations or protocols. | Use mocks with `spec_set` in tests. Add two typed indicator stubs to `ArduinoCommunicator` for IDE support. No display stub or protocol is needed. | The controller can refer to known Arduino methods. Actual indicator commands belong to Stage 6. |
+| Q2. Who supplies the dependencies? | Construct dependencies inside the controller or pass them in. | The constructor receives the communicator, display, loaded content and experiment settings, with optional clock and chooser functions. | Tests can provide controlled time and selection. The controller has no file or device setup responsibilities. |
+| Q3. What does the display receive? | Give it access to the session or pass the relevant content directly. | Use `show_instructions(definition)`, `show_choices(definition)` and `show_result(definition, selected_rule, correct)`. | The definition already contains the example images, authored choices and correct rule. |
+| Q4. What does the Arduino receive? | Send light colors or the test result. | Use `set_slot_indicator(slot_index, fits)` and `clear_slot_indicators()`. | The controller passes the boolean result. The hardware implementation will map it to a color. |
+| Q5. What if the Arduino reports all clear outside reset? | Start another play or ignore the event. | Log a warning and ignore it. | A delayed or duplicate event must preserve the current session and deadline. |
+| Q6. Should callers be able to retrieve the active session? | Expose a property or keep it private. | Keep `_session` private. | Test observable behavior through callbacks, display requests, indicator calls and release commands. |
+
+### Round 20 — Timing and development display
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. How will we configure the two timers? | Hard-code durations or load them at startup. | Use [ExperimentConfig](IMPLEMENTATION_PLAN.md#stage-4-timing-configuration) with required, finite, positive durations in seconds. Start with 30 seconds for inactivity and 10 seconds for the result. | The owner can tune the durations in YAML. These initial values are for simulation until Stage 5 addresses the firmware cutoff. |
+| Q3. How will the application present screens before Stage 7? | Use mocks in tests only or also provide a development display for the running application. | Use a temporary `LoggingDisplay` for the Stage 4 application and keep mocks in controller tests. | Moving the main loop into Stage 4 gives the application a reason to handle all three screen requests before graphics exist. This updates the earlier scope in Round 19. |
+
+### Round 21 — Logging and the main loop
+
+| Question | Alternatives considered | Decision | Rationale and implications |
+| --- | --- | --- | --- |
+| Q1. When should logging be configured? | Configure on import, inject a logger or configure a shared logger at startup. | Create `LOGGER` in `utils/logging.py`. Call `setup_logger()` once from the entry point in `main.py`. All modules that log import the shared object. | Importing a module for tests leaves the logging configuration and log file untouched. |
+| Q2. How will the main thread dispatch events? | Keep `read_loop()` as a wrapper or replace it and `_process_events()`. | Replace both with `start_reader()`, `process_next_event()` and `stop_reader()`. [Main.run()](IMPLEMENTATION_PLAN.md#stage-4-main-loop) requests a 10 ms queue wait and checks timers after each event or idle wait. | Only the reader runs in the background. Timer checks continue during silence and sustained input. |
+| Q3. Where does the temporary display live? | Keep it with startup code or in a separate module. | Put `LoggingDisplay` in `conf_bias_engine/logging_display.py`. | The controller can use the same three screen requests when graphics arrive. |
+| Q4. When should serial failure handling change? | Change it with the loop or defer it to the communication stage. | Preserve current read and write failure behavior in Stage 4. Review propagation, reporting and recovery in Stage 5. | The event loop refactor can be tested independently of the failure policy. |
+
 ## 4. Software architecture
 
 | Component | Agreed responsibility |
@@ -226,9 +276,13 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Arduino | Read RFID tags, debounce buttons, hold and release tiles, drive slot indicators as commanded, enforce the hardware timeout and report faults. |
 | [ArduinoCommunicator](conf_bias_engine/arduino.py) | Carry events and commands between Python and the Arduino. Section 7 identifies missing capabilities. |
 
-The session owns the logic of one play. It has no serial connection or display dependency. The controller resolves each UID through `items_by_uid` and passes recognized items to the session. The existing [ConfBiasExperiment](conf_bias_engine/experiment.py) currently holds an Arduino reference and a logger. [Main](conf_bias_engine/main.py) constructs it and runs the communicator.
+The [session](conf_bias_engine/experiment_session.py) owns the logic of one play. It has no serial connection or display dependency. The [controller](conf_bias_engine/experiment_controller.py) resolves each eligible UID through `items_by_uid` and passes recognized items to the session.
 
-**Proposal for discussion.** Keep orchestration in one place. For example, use `ConfBiasExperiment` to handle the communicator callbacks, pass recognized items to the session and apply the resulting light and screen changes. `Main` can keep its startup role. This would avoid adding another controller alongside `ConfBiasExperiment`.
+**Main loop.** [Main](conf_bias_engine/main.py) runs callback dispatch and timer checks on the main thread. A background reader queues complete serial lines. Stage 8 will integrate the finished graphics and hardware interfaces.
+
+**Arduino timeouts.** [config.yaml](config.yaml) sets `arduino.serial_read_timeout_seconds` to 0.25 for the background reader and `arduino.event_queue_timeout_seconds` to 0.01 for the main thread's wait on an empty queue. Both settings are required. The reader can notice a stop request during serial silence, and the main thread can check visitor deadlines without waiting for input.
+
+**Development display.** `Main` passes a temporary [LoggingDisplay](conf_bias_engine/logging_display.py) to the controller. It logs the example names, choices in button order, selected answer and correct rule.
 
 ### Display layout — planned `config.yaml` section
 
@@ -302,6 +356,7 @@ classDiagram
         _test_count
         _selected_rule
         phase
+        can_test_slot(slot_index) bool
         test_tile(slot_index, uid, item)
         select_answer(button_index)
     }
@@ -341,13 +396,16 @@ The solid arrows show object references. The correct rule is the same object as 
 
 ### Files and folders
 
-[config.yaml](config.yaml) defines the content directory alongside `logging` and `arduino`.
+[config.yaml](config.yaml) defines the content directory in the `experiment` section.
 
 ```yaml
-content_dir: "content"
+experiment:
+  content_dir: "content"
+  inactivity_timeout_seconds: 30
+  end_of_experiment_timeout_seconds: 10
 ```
 
-This value locates `content/` beside `config.yaml`, regardless of where Python starts. An absolute path selects a different location. All catalog filenames and image paths are relative to that content directory.
+`get_experiment_config()` resolves relative paths from the directory containing `config.yaml`, regardless of where Python starts. It preserves absolute paths. `Main` passes `experiment_config.content_dir` to the content loader. All catalog filenames and image paths are relative to that content directory.
 
 Stage 2 supplies the [item catalog](content/items.yaml), [rule catalog](content/rules.yaml) and [Animals experiment](content/experiments/birds_and_animals.yaml). The tree shows the default location. The second experiment and image files illustrate future additions.
 
@@ -501,7 +559,8 @@ At application startup, load all definitions and build a UID-to-item lookup from
 | --- | --- | --- | --- |
 | Either copy of an elephant is detected | `elephant` | Member | Green, count the test |
 | A tree is detected | `tree` | Nonmember | Red, count the test |
-| An unregistered tag is detected | Unknown | Skip | Release this slot, warn and keep the count |
+| An unregistered tag is detected in an eligible empty slot | Unknown | Skip | Release this slot, warn and keep the count |
+| Any tag is reported for an occupied slot | Unneeded | Skip | Keep the accepted test, light and deadline unchanged. Send no release command. |
 
 An accepted button press selects `definition.options[button_index]`. Passing that rule to `definition.is_correct_answer(rule)` yields a boolean. Only the two stable rule names determine the result. Two rules can accept the same tested items and still be different answers.
 
@@ -538,13 +597,15 @@ The session returns `RESULT` once it has a selected rule. Until then, zero occup
 | `RESULT` | 3 | Reveal the answer. Keep the tiles and lights in place. Accept a restart. | Cancel inactivity timing. Start `end_of_experiment_timeout_seconds` when the result appears. |
 | `RESETTING` | No session at startup, otherwise 0–3 tests | Stop accepting tests, answers and further restart requests. Process hardware events and wait for `ALL_SLOTS_CLEAR`. | Neither visitor timer runs. |
 
-Configure the two visitor timers under `experiment` in `config.yaml`. Choose the durations during testing. The independent maximum magnet hold time stays in firmware.
+The controller maintains a single `_deadline` using a monotonic clock. The two visitor intervals live under `experiment` in `config.yaml`. The [initial values](IMPLEMENTATION_PLAN.md#stage-4-timing-configuration) are for simulation. The independent maximum magnet hold time stays in firmware.
+
+**Deadline precedence.** Check for expiry in `update()` and before handling every tile detection or answer press. If a deadline is active and `now >= _deadline`, enter `RESETTING` and ignore that gameplay event. A button message received at 29.99 seconds and processed at 30.01 seconds misses a 30-second deadline under this rule.
 
 **Deferred diagnostic.** Revisit `release_timeout_seconds` when designing communication failure handling. It would tell Python when to warn about a missing or delayed `ALL_SLOTS_CLEAR` reply. The Arduino already reports a still-readable original tag via `ERROR RELEASE_BLOCKED`. Expiry would never force the exhibit into `READY`.
 
 ### One accepted test per slot
 
-Only an empty slot in `READY` or `TESTING` can accept a test. The session stores the frozen record, increments `_test_count` and returns that same record. A further detection in that slot returns `None` and leaves the record and count unchanged. The controller should renew the timer only on acceptance. A recognized UID in another empty slot counts even if the same UID already appears in a filled slot.
+Only an empty slot in `READY` or `TESTING` can accept a test. The controller calls `can_test_slot()` before UID lookup. The session calls it again in `test_tile()` to enforce the same rule. The session stores the frozen record, increments `_test_count` and returns that same record. A further detection in that slot returns `None` and leaves the record and count unchanged. The controller renews the timer only on acceptance. A recognized UID in another empty slot counts even if the same UID already appears in a filled slot.
 
 For example, accepting a tile in slot 2, reading it again and accepting another in slot 0 leaves two recorded tests. Slot 1 is the only remaining test position. An unknown tag is released without consuming a position or starting a timer.
 
@@ -568,13 +629,13 @@ For example, accepting a tile in slot 2, reading it again and accepting another 
 
 - The [firmware](arduino_controller/arduino_controller.h) uses slots 0–2, answer buttons 0–4 and a separate restart button. Pressing restart emits `RESET`. Python can send `RELEASE_ALL` or `RELEASE_TILE` for a single slot.
 - The [serial sender](arduino_controller/serial_handler.cpp) represents a UID as uppercase hexadecimal text, preserving leading zeros. The [protocol file](serial_protocol.json) specifies 4, 7 or 10 bytes per UID.
-- The communicator exposes callbacks for `RESET`, `TILE_DETECTED`, `BUTTON_PRESSED`, `TILE_RELEASED` and `ALL_SLOTS_CLEAR`. Its blocking `read_loop()` dispatches callbacks on the calling thread, in arrival order.
-- **Full release.** Python's `release_all_tiles()` sends `RELEASE_ALL` and returns immediately after writing the command. The communicator logs individual `(slot_index, uid)` reports even without a registered release callback. The controller will use `set_on_all_slots_clear_callback(callback)` for the final zero-argument notification. The Arduino sends that notification once per completed full release, even for an empty board. A standalone `RELEASE_TILE` does not trigger it.
+- The communicator exposes callbacks for `RESET`, `TILE_DETECTED`, `BUTTON_PRESSED`, `TILE_RELEASED` and `ALL_SLOTS_CLEAR`. Each call to `process_next_event()` dispatches at most one event in arrival order on the calling thread.
+- **Full release.** Python's `release_all_tiles()` sends `RELEASE_ALL` and returns immediately after writing the command. The communicator logs individual `(slot_index, uid)` reports even without a registered release callback. The controller uses `set_on_all_slots_clear_callback(callback)` for the final zero-argument notification. The Arduino sends that notification once per completed full release, even for an empty board. A standalone `RELEASE_TILE` does not trigger it.
 - The firmware and [serial tests](conf_bias_engine/tests/test_serial_events.py) use `ERROR` with an error type. The protocol file instead lists `SLOT_ERROR` and `COMMAND_ERROR`. This discrepancy remains open for the error-handling work.
 
 ### Agreed work for a later implementation
 
-- **Slot lights.** Add a way for Python to command the Arduino to set a slot's indicator. The current serial commands cover release only. The command format and how to clear the indicators are open.
+- **Slot lights.** The two indicator methods on `ArduinoCommunicator` are stubs. Stage 6 will define the serial commands and implement the physical behavior. The current serial commands cover release only.
 - **Emergency release.** The [current slot timer](arduino_controller/tile_slot.cpp) starts independently for each magnet and releases just that slot after 15 seconds without reporting why. The agreed behavior requires a substantially longer hardware limit, release of all tiles when it is reached, and an explicit timeout error to the Pi. The final limit needs to account for the hardware's permissible hold time.
 - **Recovery.** The communicator currently logs errors. It will need to forward them to the exhibit logic. A blocked release can generate `ERROR RELEASE_BLOCKED`. A lost tag can generate `ERROR TAG_LOST` without a later release event.
 
@@ -594,7 +655,7 @@ This prevents an empty slot from entering `WAITING` and activating its magnet du
 
 ## 8. Verification plan
 
-The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise complete plays in memory. The [Python communicator tests](conf_bias_engine/tests/test_arduino.py) cover callback dispatch. The [host simulation](conf_bias_engine/tests/serial_events/release_all.cpp) exercises the sketch and real slot logic with simulated readers, pins and timing. The following scenarios also cover future controller logic and checks on installed hardware.
+The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise complete plays in memory. The [controller tests](conf_bias_engine/tests/test_experiment_controller.py) use a controlled clock. The [main loop tests](conf_bias_engine/tests/test_main.py) and [communicator tests](conf_bias_engine/tests/test_arduino.py) exercise startup, dispatch and shutdown. The [host simulation](conf_bias_engine/tests/serial_events/release_all.cpp) exercises the sketch and real slot logic with simulated readers, pins and timing. The scenarios below also cover checks on installed hardware.
 
 | Scenario | Expected observation |
 | --- | --- |
@@ -603,15 +664,18 @@ The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise 
 | Keep the original tag readable during reset. | The Arduino reports the blockage. No final confirmation is sent until release finishes. |
 | Present a new tile in an empty slot while another slot is releasing. | The new magnet stays off until the Arduino sends `ALL_SLOTS_CLEAR`. Normal detection then resumes. |
 | Reset after a full round. Deliver `ALL_SLOTS_CLEAR` with no preceding `TILE_RELEASED` reports. | The controller starts a fresh session without a missing-release warning. |
+| Deliver a duplicate `ALL_SLOTS_CLEAR` during active play. | Log a warning. Keep the same session, display and deadline. Do not draw another definition. |
 | Release one unknown tile using `RELEASE_TILE` during play. | Its release does not emit a full-board confirmation or start a new round. |
 | Wait in `READY` past both configured visitor timeouts. Press an answer button, then restart. | Only restart refreshes the session. The new session also waits indefinitely. |
 | Accept a first tile, then repeat its detection and press an answer button. | One test is stored. Only the first detection starts the timer. Ignored input leaves the deadline unchanged. |
 | Accept a second and third tile near the inactivity deadline. | Each acceptance renews the deadline. The visitor receives the full inactivity interval to choose. |
 | Let the inactivity timer expire in `TESTING` or `CHOOSING`. | Enter `RESETTING` and release the tiles. No answer is recorded. |
-| Answer just before the inactivity deadline. | The old deadline cannot dismiss the result. The separate result timer or a restart ends the round. |
+| Process an answer just before the inactivity deadline. | The old deadline cannot dismiss the result. The separate result timer or a restart ends the round. |
+| Process a tile or answer exactly at the deadline or just after it, before the next periodic check. | Expiration wins. Reset once and ignore the input. It cannot renew the timer or produce a score. |
 | After three tests, report releases for slots 2, 0, 0 and then 1. Withhold `ALL_SLOTS_CLEAR`. | The communicator logs the releases. Even with reports for every slot, the controller remains in `RESETTING` until `ALL_SLOTS_CLEAR` arrives. |
 | Place parrot, elephant and tree in different slot orders in the Animals example. | Green, green and red follow the respective tiles. All three count. Choices appear only after the third accepted test. |
 | Present an unknown UID, then a known nonmember. | The unknown tag is released and logged without consuming a test. The nonmember counts and lights red. |
+| Report an unknown UID for a slot that already holds an accepted tile. | The controller issues no `RELEASE_TILE`, leaves the indicator unchanged and preserves the inactivity deadline. |
 | Place both elephant copies in separate slots. | Both count. The slots refer to the same item and keep different UIDs. |
 | Simulate the same elephant UID in slots 0 and 1, then report a different UID in slot 0. | Both initial detections count. Slot 0 retains its original record and the test count stays at two. |
 | Pass slot indices −1 and 3 or button indices −1 and 5 when valid input would be accepted. | The session ignores the invalid indices and leaves the round unchanged. |
@@ -641,7 +705,13 @@ Perform this check at setup and after hardware changes. It is separate from the 
 - **Lifecycle** — keep `TAG_LOST` open for later discussion. Address a missing final `ALL_SLOTS_CLEAR` event alongside communication failures.
 - **Display** — main window details from Round 8 are deferred. Trilingual text rendering, the graphics library and integration with the event loop remain open.
 - **Hardware I/O** — light commands and fault handling.
-- **Application structure** — Python interfaces, event processing, simulation and deployment.
+- **Application structure** — Stage 4 covers the main event loop and simulation. Final graphics integration and deployment remain for later stages.
+
+### Future option — Timestamp serial events
+
+If queue delays cause visitors to lose timely answers, consider having the serial reader attach a monotonic timestamp to each complete incoming message. This measures receipt by Python, which can be later than the physical button press. Preserve queue order and process pending events received before the deadline before expiring the session. Keep equality on the expiration side unless that policy is separately revised.
+
+For example, with a 30-second deadline the timestamp policy would accept an eligible answer received at 29.99 seconds even if dispatched at 30.01 seconds. Tests would need to cover delayed dispatch, the precise boundary, events on both sides of the deadline and an idle queue. Stage 4 uses processing time.
 
 ### Deferred features
 

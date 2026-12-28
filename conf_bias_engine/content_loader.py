@@ -1,7 +1,6 @@
 """Load the exhibit's shared catalogs and resolve experiment references."""
 
 import yaml
-import logging
 from pathlib import Path
 from types import MappingProxyType
 from collections.abc import Mapping
@@ -13,6 +12,7 @@ from conf_bias_engine.experiment_content import (
     LocalizedText,
     Rule,
 )
+from conf_bias_engine.utils.logging import LOGGER
 
 
 class ContentLoadError(Exception):
@@ -28,7 +28,7 @@ def load_content(content_dir: Path) -> ExperimentContent:
         rules = _load_rules(content_dir / "rules.yaml", items)
         experiments = _load_experiments(content_dir / "experiments", items, rules)
     except ContentLoadError as error:
-        logging.getLogger("experiment").error("%s", error)
+        LOGGER.error("%s", error)
         raise
 
     return ExperimentContent(
