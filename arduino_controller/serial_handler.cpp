@@ -66,6 +66,9 @@ namespace SerialEvents
     case SlotError::ReleaseBlocked:
       sendSlotEvent(F("RELEASE_BLOCKED"), slotIndex, uid);
       break;
+    case SlotError::HoldTimeout:
+      sendSlotEvent(F("HOLD_TIMEOUT"), slotIndex, uid);
+      break;
     }
   }
 

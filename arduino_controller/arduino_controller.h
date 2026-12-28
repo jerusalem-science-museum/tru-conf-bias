@@ -132,11 +132,27 @@ bool allSlotsEmpty()
   return true;
 }
 
-/// Service every slot's deadlines, then give one rfidReader a turn on the shared SPI bus.
+void releaseAllTiles(unsigned long now)
+{
+  releaseAllTileInProgress = true;
+  for (TileSlot &slot : tileSlots)
+    slot.releaseTile(now);
+}
+
+/// Service every slot's deadlines, then give one RFID reader a turn on the shared SPI bus.
 void handleTileDetection()
 {
   static byte nextSlot = 0;
-  unsigned long now = millis();
+  const unsigned long now = millis();
+  for (const TileSlot &slot : tileSlots)
+  {
+    if (slot.holdTimedOut(now))
+    {
+      releaseAllTiles(now);
+      slot.reportHoldTimeout();
+      break;
+    }
+  }
   for (TileSlot &slot : tileSlots)
     slot.checkTimers(now);
 
@@ -176,10 +192,7 @@ void handleCommands()
       break;
     }
 
-    releaseAllTileInProgress = true;
-    const unsigned long now = millis();
-    for (TileSlot &slot : tileSlots)
-      slot.releaseTile(now);
+    releaseAllTiles(millis());
     break;
   }
   case SerialCommands::CommandType::UNKNOWN:

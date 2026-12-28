@@ -29,7 +29,7 @@ class ExperimentControllerTests(unittest.TestCase):
         self.display = Mock(spec_set=LoggingDisplay)
         self.clock = Mock(return_value=0.0)
         self.choose = Mock(return_value=self.first)
-        config = ExperimentConfig(Path("content"), 30, 10)
+        config = ExperimentConfig(Path("content"), 30, 10, 5)
         self.controller = ExperimentController(
             self.arduino, self.display, self.content, config, self.clock, self.choose
         )
@@ -38,24 +38,27 @@ class ExperimentControllerTests(unittest.TestCase):
         self.detect = self.arduino.set_on_tile_detected_callback.call_args.args[0]
         self.press = self.arduino.set_on_button_pressed_callback.call_args.args[0]
         self.clear = self.arduino.set_on_all_slots_clear_callback.call_args.args[0]
+        self.hold_timeout = self.arduino.set_on_hold_timeout_callback.call_args.args[0]
 
     def fill_slots(self):
         self.detect(2, "00123456")
         self.detect(0, "04C30D9F")
         self.detect(1, "00123456")
 
-    def test_start_registers_once_and_waits_for_clearance_without_a_timer(self):
+    def test_start_registers_once_and_cancels_release_deadline_on_confirmation(self):
         self.controller.start()
         self.reset()
         self.detect(0, "unknown")
         self.press(0)
-        self.clock.return_value = 1000
-        self.controller.update()
+        self.clock.return_value = 4.99
+        with self.assertNoLogs("experiment", "ERROR"):
+            self.controller.update()
         self.assertEqual(self.arduino.mock_calls, [
             call.set_reset_callback(self.reset),
             call.set_on_tile_detected_callback(self.detect),
             call.set_on_button_pressed_callback(self.press),
             call.set_on_all_slots_clear_callback(self.clear),
+            call.set_on_hold_timeout_callback(self.hold_timeout),
             call.clear_slot_indicators(),
             call.release_all_tiles(),
         ])
@@ -65,10 +68,63 @@ class ExperimentControllerTests(unittest.TestCase):
         self.clear()
         self.controller.start()
         self.clock.return_value = 2000
-        self.controller.update()
+        with self.assertNoLogs("experiment", "ERROR"):
+            self.controller.update()
         self.choose.assert_called_once_with(self.content.experiments)
         self.display.show_instructions.assert_called_once_with(self.first)
         self.arduino.release_all_tiles.assert_called_once_with()
+
+    def test_delayed_release_logs_once_per_reset_and_waits_for_late_confirmation(self):
+        for count in (1, 2):
+            self.reset()
+            self.clock.return_value += 5
+            with self.assertLogs("experiment", "ERROR") as logs:
+                self.controller.update()
+                self.clock.return_value += 30
+                self.controller.update()
+                self.detect(0, "00123456")
+                self.press(0)
+                self.reset()
+            self.assertEqual(len(logs.records), 1)
+            self.assertIn("ALL_SLOTS_CLEAR", logs.output[0])
+            self.assertEqual(self.arduino.release_all_tiles.call_count, count)
+            self.arduino.set_slot_indicator.assert_not_called()
+            self.assertEqual(self.choose.call_count, count - 1)
+            self.clear()
+            self.assertEqual(self.display.show_instructions.call_count, count)
+
+    def test_late_confirmation_between_timer_checks_still_reports_the_delay(self):
+        self.clock.return_value = 4.999
+        self.controller.update()
+        self.clock.return_value = 5.001
+        with self.assertLogs("experiment", "ERROR") as logs:
+            self.clear()
+            self.controller.update()
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("ALL_SLOTS_CLEAR", logs.output[0])
+        self.display.show_instructions.assert_called_once_with(self.first)
+        self.arduino.release_all_tiles.assert_called_once_with()
+
+    def test_hold_timeout_waits_for_clear_without_sending_another_release(self):
+        self.clear()
+        self.detect(0, "00123456")
+        self.clock.return_value = 29
+        self.hold_timeout()
+        self.hold_timeout()
+        self.reset()
+        self.clock.return_value = 30
+        with self.assertNoLogs("experiment", "ERROR"):
+            self.controller.update()  # Old inactivity deadline.
+        self.fill_slots()
+        self.display.show_choices.assert_not_called()
+        self.assertEqual(self.arduino.clear_slot_indicators.call_count, 2)
+        self.clock.return_value = 34
+        with self.assertLogs("experiment", "ERROR"):
+            self.controller.update()
+        self.arduino.release_all_tiles.assert_called_once_with()  # Startup only.
+        self.clear()
+        self.fill_slots()
+        self.display.show_choices.assert_called_once_with(self.first)
 
     def test_choices_follow_three_tests_and_only_first_valid_answer_counts(self):
         self.clear()
@@ -93,7 +149,7 @@ class ExperimentControllerTests(unittest.TestCase):
         self.detect(2, "00123456")
         self.reset()
         self.reset()
-        self.clock.return_value = 90
+        self.clock.return_value = 4
         self.fill_slots()
         self.press(0)
         self.controller.update()

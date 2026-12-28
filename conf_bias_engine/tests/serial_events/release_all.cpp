@@ -64,6 +64,69 @@ int main(int argc, char *argv[])
     setTag(1, 0);
     runFor(1600);
   }
+  else if (strcmp(argv[1], "hold_timeout") == 0)
+  {
+    setTag(1, 2);
+    while (pins[EM_PINS[1]] == LOW && clockMs < 500)
+      runFor(1);
+    assert(pins[EM_PINS[1]] == HIGH);
+    setTag(0, 1);
+    runFor(899999);
+    assert(pins[EM_PINS[0]] == HIGH && pins[EM_PINS[1]] == HIGH);
+    runFor(1); // No serial command from the Pi.
+    for (byte pin : EM_PINS)
+      assert(pins[pin] == LOW);
+    assert(releaseAllTileInProgress);
+
+    setTag(0, 0);
+    setTag(2, 3);
+    runFor(3200); // Slot 1 blocks release. Slot 2 cannot start a new hold.
+    assert(releaseAllTileInProgress && pins[EM_PINS[2]] == LOW);
+    setTag(1, 0);
+    runFor(2000);
+    assert(!releaseAllTileInProgress && pins[EM_PINS[2]] == HIGH);
+  }
+  else if (strcmp(argv[1], "lost_all") == 0 || strcmp(argv[1], "lost_single") == 0)
+  {
+    setTag(0, 1);
+    runFor(400);
+    assert(pins[EM_PINS[0]] == HIGH);
+    setTag(0, 0);
+    runFor(2100);
+    assert(pins[EM_PINS[0]] == LOW && !tileSlots[0].isEmpty());
+    setTag(0, 1);
+    runFor(500);
+    assert(pins[EM_PINS[0]] == LOW);
+    setTag(0, 4);
+    runFor(500);
+    assert(pins[EM_PINS[0]] == LOW);
+
+    if (strcmp(argv[1], "lost_all") == 0)
+      releaseAll();
+    else
+    {
+      Serial.input = "RELEASE_TILE 0\n"; // Delayed rejection of an unknown tag.
+      loop();
+    }
+    runFor(1499);
+    assert(!tileSlots[0].isEmpty());
+    runFor(500);
+    assert(pins[EM_PINS[0]] == HIGH); // The replacement can now be accepted.
+  }
+  else if (strcmp(argv[1], "blocked_single") == 0)
+  {
+    setTag(0, 1);
+    runFor(400);
+    Serial.input = "RELEASE_TILE 0\n";
+    loop();
+    runFor(3200);
+    setTag(1, 2);
+    runFor(400);
+    assert(pins[EM_PINS[0]] == LOW && pins[EM_PINS[1]] == HIGH);
+    setTag(0, 0);
+    runFor(1600);
+    assert(tileSlots[0].isEmpty() && pins[EM_PINS[1]] == HIGH);
+  }
   else if (strcmp(argv[1], "blocked") == 0)
   {
     for (byte i = 0; i < NUM_SLOTS; ++i)

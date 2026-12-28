@@ -16,6 +16,8 @@ void TileSlot::releaseTile(unsigned long)
 }
 
 void TileSlot::init(byte, byte, byte, byte) {}
+bool TileSlot::holdTimedOut(unsigned long) const { return false; }
+void TileSlot::reportHoldTimeout() const {}
 void TileSlot::checkTimers(unsigned long) {}
 void TileSlot::pollIfDue(unsigned long, bool) {}
 
@@ -28,6 +30,7 @@ static void emitEvents()
   SerialEvents::resetEvent();
   SerialEvents::errorEvent(SerialEvents::SlotError::TagLost, 1, uid);
   SerialEvents::errorEvent(SerialEvents::SlotError::ReleaseBlocked, 1, uid);
+  SerialEvents::errorEvent(SerialEvents::SlotError::HoldTimeout, 1, uid);
 
   const MFRC522::Uid shortPrefix = {7, {0x00, 0x01, 0x0F, 0x10, 0xA0, 0xFE, 0xFF}, 0};
   const MFRC522::Uid fullLength = {10, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, 0};

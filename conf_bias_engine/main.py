@@ -1,6 +1,6 @@
 import serial
 
-from conf_bias_engine.arduino import ArduinoCommunicator
+from conf_bias_engine.arduino import ArduinoCommunicationError, ArduinoCommunicator
 from conf_bias_engine.content_loader import ContentLoadError, load_content
 from conf_bias_engine.experiment_controller import ExperimentController
 from conf_bias_engine.logging_display import LoggingDisplay
@@ -15,12 +15,17 @@ class Main:
         content = load_content(experiment_config.content_dir)
 
         LOGGER.info("Using port %s at %d baud for Arduino", self._ard_config.port, self._ard_config.baudrate)
-        self.arduino = ArduinoCommunicator(
-            ser=serial.Serial(
+        try:
+            port = serial.Serial(
                 self._ard_config.port,
                 self._ard_config.baudrate,
                 timeout=self._ard_config.serial_read_timeout_seconds,
-            ),
+                write_timeout=self._ard_config.serial_write_timeout_seconds,
+            )
+        except OSError as error:
+            raise ArduinoCommunicationError(f"Could not open Arduino port {self._ard_config.port}: {error}") from error
+        self.arduino = ArduinoCommunicator(
+            ser=port,
             encoding=self._ard_config.encoding,
             line_ending=self._ard_config.line_ending,
             field_separator=self._ard_config.field_separator,
@@ -45,14 +50,18 @@ class Main:
 def main() -> int:
     setup_logger()
     try:
-        application = Main()
-    except ContentLoadError:
-        # load_content already logged the offending file and reason.
+        try:
+            application = Main()
+        except ContentLoadError:
+            # load_content already logged the offending file and reason.
+            return 1
+        except (KeyError, ValueError) as error:
+            LOGGER.error("Invalid configuration: %s", error)
+            return 1
+        application.run()
+    except ArduinoCommunicationError as error:
+        LOGGER.error("%s", error)
         return 1
-    except (KeyError, ValueError) as error:
-        LOGGER.error("Invalid configuration: %s", error)
-        return 1
-    application.run()
     return 0
 
 

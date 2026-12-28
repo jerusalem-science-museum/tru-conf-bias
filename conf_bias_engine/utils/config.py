@@ -20,10 +20,12 @@ class ExperimentConfig:
     content_dir: Path
     inactivity_timeout_seconds: float
     end_of_experiment_timeout_seconds: float
+    release_timeout_seconds: float
 
     def __post_init__(self) -> None:
         _validate_timeout("experiment.inactivity_timeout_seconds", self.inactivity_timeout_seconds)
         _validate_timeout("experiment.end_of_experiment_timeout_seconds", self.end_of_experiment_timeout_seconds)
+        _validate_timeout("experiment.release_timeout_seconds", self.release_timeout_seconds)
 
 
 @dataclass
@@ -42,10 +44,12 @@ class ArduinoConfig:
     line_ending: str
     field_separator: str
     serial_read_timeout_seconds: float
+    serial_write_timeout_seconds: float
     event_queue_timeout_seconds: float
 
     def __post_init__(self) -> None:
         _validate_timeout("arduino.serial_read_timeout_seconds", self.serial_read_timeout_seconds)
+        _validate_timeout("arduino.serial_write_timeout_seconds", self.serial_write_timeout_seconds)
         _validate_timeout("arduino.event_queue_timeout_seconds", self.event_queue_timeout_seconds)
 
 
@@ -90,5 +94,6 @@ def get_arduino_config() -> ArduinoConfig:
         line_ending=ard_config.get("line_ending", "\r\n"),
         field_separator=ard_config.get("field_separator", " "),
         serial_read_timeout_seconds=ard_config["serial_read_timeout_seconds"],
+        serial_write_timeout_seconds=ard_config["serial_write_timeout_seconds"],
         event_queue_timeout_seconds=ard_config["event_queue_timeout_seconds"],
     )

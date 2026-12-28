@@ -39,25 +39,38 @@ class ExperimentController:
         self._arduino.set_on_tile_detected_callback(self._on_tile_detected)
         self._arduino.set_on_button_pressed_callback(self._on_button_pressed)
         self._arduino.set_on_all_slots_clear_callback(self._on_all_slots_clear)
+        self._arduino.set_on_hold_timeout_callback(self._on_hold_timeout)
         self._begin_reset()
 
     def update(self) -> None:
-        """Expire a play even when no hardware events arrive."""
-        if self._deadline is not None and self._clock() >= self._deadline:
-            self._begin_reset()
+        """Expire a play or report a delayed release once while waiting for confirmation."""
+        if self._deadline is None or self._clock() < self._deadline:
+            return
+        if self._resetting:
+            LOGGER.error("Still waiting for ALL_SLOTS_CLEAR after %s seconds", self._config.release_timeout_seconds)
+            self._deadline = None
+            return
+        self._begin_reset()
 
-    def _begin_reset(self) -> None:
+    def _begin_reset(self, release_already_started: bool = False) -> None:
         if self._resetting:
             return
         self._resetting = True
-        self._deadline = None
+        self._deadline = self._clock() + self._config.release_timeout_seconds
         self._arduino.clear_slot_indicators()
-        self._arduino.release_all_tiles()
+        if not release_already_started:
+            self._arduino.release_all_tiles()
+
+    def _on_hold_timeout(self) -> None:
+        self._begin_reset(release_already_started=True)
 
     def _on_all_slots_clear(self) -> None:
         if not self._resetting:
             LOGGER.warning("Ignoring unexpected ALL_SLOTS_CLEAR outside reset")
             return
+        # The release deadline may have passed during the queue wait.
+        self.update()
+        self._deadline = None
         definition = self._choose(self._content.experiments)  # TODO: choose in a way that avoids repeating the same experiment twice in a row
         self._session = ExperimentSession(definition)
         self._resetting = False

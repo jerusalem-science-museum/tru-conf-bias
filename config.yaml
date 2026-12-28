@@ -1,7 +1,8 @@
 experiment:
   content_dir: "content"
-  inactivity_timeout_seconds: 30
-  end_of_experiment_timeout_seconds: 10
+  inactivity_timeout_seconds: 120
+  end_of_experiment_timeout_seconds: 60
+  release_timeout_seconds: 5
 
 logging:
   level: DEBUG # Options: DEBUG, INFO, WARNING, ERROR, CRITICAL
@@ -17,4 +18,5 @@ arduino:
   line_ending: "\r\n"
   field_separator: " "
   serial_read_timeout_seconds: 0.25
+  serial_write_timeout_seconds: 1
   event_queue_timeout_seconds: 0.01

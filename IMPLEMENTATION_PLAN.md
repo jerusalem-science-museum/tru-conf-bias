@@ -1,6 +1,6 @@
 # What's the Rule? Implementation plan
 
-**Current position — [Stage 4 implemented and verified in simulation](#stage-4-record).** The owner approved implementation following [Round 21](DESIGN.md#round-21--logging-and-the-main-loop). The next design discussion covers Stage 5, Arduino communication and hardware protection.
+**Current position — [Stage 5 implemented](#stage-5-record).** The software tests and Arduino Nano build passed. The owner will handle the commit. The next design stage covers slot indicators.
 
 [DESIGN.md](DESIGN.md) describes how the exhibit should behave. This plan records how each stage will be built, what the owner has approved and what has been verified.
 
@@ -11,8 +11,8 @@
 | 1. Domain objects | Define `LocalizedText`, `Item`, `Rule` and `ExperimentDefinition`. | Construct the Animals experiment in Python and test its relationships without files or devices. | Complete, `cca3ed3` |
 | 2. Content loading | Load shared catalogs and experiment YAML, resolve references and build the UID lookup. | Load the [Animals example](DESIGN.md#5-domain-model-and-content-files). Resolve both elephant UIDs to one item, require explicit membership lists and preserve authored order. | Complete, `9361c70` |
 | 3. Experiment session | Implement a single play, its slot records, accepted tests, state transitions, answer selection and scoring. | Exercise correct and incorrect rounds, repeated detections and two physical copies in automated tests without hardware, a display or real-time waits. | Complete, `34ff087` |
-| 4. Controller and lifecycle | Implement the main event loop, startup, random selection, timers, device events, display requests, restart and reset. | Run consecutive simulated rounds with controlled time. Check idle and busy input, expiry and shutdown. A new session must wait for `ALL_SLOTS_CLEAR`. | Verified in simulation, pending commit |
-| 5. Arduino communication and hardware protection | Settle the serial error protocol, lost tags, emergency release, missing confirmations and recovery. | Exercise normal and failing exchanges in Python and the firmware simulation. Verify the timeout cause, full release and final confirmation. | Planned |
+| 4. Controller and lifecycle | Implement the main event loop, startup, random selection, timers, device events, display requests, restart and reset. | Run consecutive simulated rounds with controlled time. Check idle and busy input, expiry and shutdown. A new session must wait for `ALL_SLOTS_CLEAR`. | Complete, `905e340` |
+| 5. Arduino communication and hardware protection | Handle serial errors, lost tags, emergency release, missing confirmations and communication failures. | Exercise normal and failing exchanges in Python and the firmware simulation. Verify the timeout cause, full release and final confirmation. | Implemented and tested in simulation |
 | 6. Slot indicators | Agree on wiring, light commands, firmware behavior and Python integration. | Verify each slot independently shows a match or nonmatch and that reset clears all indicators. | Planned |
 | 7. Display system | Choose the graphics library, implement display configuration, render artwork and trilingual content, and verify the mapping. | Preview every state using simulated data. Check all three example windows and all five button positions without an Arduino. | Planned |
 | 8. Application integration | Connect the completed graphics, indicators and device recovery to the running application. | Simulate a visitor interaction from startup through reset into the next round. Check that input, timers and rendering remain responsive with both idle and busy serial input. | Planned |
@@ -343,7 +343,7 @@ def get_experiment_config() -> ExperimentConfig: ...
 
 All three settings are required. `get_experiment_config()` resolves the content path when loading the experiment settings. The dataclass validates both intervals as finite positive numbers in `__post_init__()`. Startup reports invalid settings before opening the serial port.
 
-These provisional values support simulation. The first tile can remain held across three inactivity intervals and the result interval. The current firmware releases individual magnets after 15 seconds. Address that mismatch in Stage 5 before live testing.
+These provisional values supported Stage 4 simulation. The first tile can remain held across three inactivity intervals and the result interval. [Stage 5](#stage-5-design) replaced the original 15-second cutoff and updated these intervals.
 
 The `arduino` section has two independent, required timeouts. `get_arduino_config()` loads both into `ArduinoConfig`, using the same finite positive seconds check as `ExperimentConfig`. `Main` stores the full configuration in `self._ard_config` and passes `serial_read_timeout_seconds` to `serial.Serial` when opening the port. The communicator preserves the supplied port's timeout.
 
@@ -396,13 +396,64 @@ The configured queue wait (currently 10 ms) applies only to an empty queue. An e
 | Arduino timeout configuration | Updated tests for required settings, validation, serial port setup and the main loop's queue wait. The owner will run the updated suite. |
 | Content directory | Moved `content_dir` under `experiment` and removed the separate configuration read. Updated the path, controller and startup tests. The owner will run the updated suite. |
 | Remaining work | The firmware is unchanged. Verify the hardware cutoff and serial failure policy in Stage 5 before physical testing. Slot lights and graphics remain in Stages 6 and 7. |
-| Commit | Pending owner review and commit. |
+| Commit | `905e340` — Implemented experiment controller, event loop, and configurable timeouts |
+
+## Stage 5 design
+
+**Scope.** Keep physical protection on the Arduino and gameplay decisions in Python. The [protocol reference](serial_protocol.json) now documents the existing `ERROR` format. Add new messages to that reference as their implementations are agreed and introduced. No runtime parser depends on this file.
+
+### Timing settings
+
+| Setting | Stage 4 | Stage 5 |
+| --- | --- | --- |
+| `experiment.inactivity_timeout_seconds` | 30 | 120 |
+| `experiment.end_of_experiment_timeout_seconds` | 10 | 60 |
+| `experiment.release_timeout_seconds` | — | 5 |
+| `arduino.serial_write_timeout_seconds` | No timeout | 1 |
+| `MAX_HOLD_MS` in [tile_slot.cpp](arduino_controller/tile_slot.cpp) | 15,000 | 900,000 |
+
+The first accepted tile can remain held for nearly 420 seconds across three inactivity intervals and the result interval, plus communication and processing delays. The target of 900 seconds is a software decision. The [bench notes](demo_code/rfid_tile_holders/README.md) leave the magnet's repeated-use rating unverified. Confirm the permissible on-time and duty cycle for the actual assembly before deploying a longer hold.
+
+### Changes by file
+
+| Files | Responsibility |
+| --- | --- |
+| `config.yaml`, `conf_bias_engine/utils/config.py` | Update the two visitor timeouts. Load and validate `release_timeout_seconds` in `ExperimentConfig` and `serial_write_timeout_seconds` in `ArduinoConfig`. |
+| `arduino_controller/tile_slot.h`, `tile_slot.cpp`, `arduino_controller.h` | Add `LOST`. Route an expired hold through the same full release logic as `RELEASE_ALL`. |
+| `arduino_controller/serial_handler.h`, `serial_handler.cpp`, `serial_protocol.json` | Add the `HOLD_TIMEOUT` slot error and document the wire format. |
+| `conf_bias_engine/arduino.py` | Add `ArduinoCommunicationError`, track reader state, check writes and notify the controller of a hold timeout via a dedicated callback. The communicator logs the slot and UID. |
+| `conf_bias_engine/experiment_controller.py` | Register the hold timeout callback. Reuse the reset logic to clear indicators, cancel visitor timers and wait for confirmation. Keep accepted tests and indications on tag loss. |
+| `conf_bias_engine/main.py` | Configure the write timeout and handle critical communication errors during startup or operation. |
+
+### Agreed behavior
+
+- On hold expiry the Arduino initiates a coordinated release and reports `ERROR HOLD_TIMEOUT <slot_index> <uid>`. Python waits for `ALL_SLOTS_CLEAR` without sending a second release command.
+- A blocked single-slot release leaves other slots playable. A blocked full release keeps the exhibit in `RESETTING`.
+- Use the controller's existing deadline to report a delayed full release once. Remain in `RESETTING` and accept a late confirmation. Exercise both timely and late confirmations, repeated updates and subsequent resets.
+- Add `LOST` to the [slot state machine](arduino_controller/tile_slot.cpp). On tag loss during a hold, keep the magnet off and ignore both returning and replacement UIDs. Both release commands use the existing `releaseTile()` path to start the quiet period. Cover a delayed rejection of an unknown UID as well as a full reset.
+- Load the new write timeout through `ArduinoConfig` and pass it to `serial.Serial` in `Main`. Treat serial open, read and write failures, including write timeouts, and rejected commands as critical. Report them to the main thread using `ArduinoCommunicationError`, run cleanup, log once and exit with a nonzero status.
+- Use `Queue[str]` for serial lines and remove the `None` marker. The main thread requests shutdown through `_stop_requested`. The reader stores any read exception in `_read_error` before setting `_reader_stopped` on exit.
+- In `process_next_event()`, check `_reader_stopped` once after the queue wait and before dispatch. If set, call `_raise_if_read_failed()` and return `False` on a clean stop. Verify that a failure takes priority over a queued line and is also reported on a queue timeout. An idle timeout with a running reader still returns `True`.
+- Call `_raise_if_read_failed()` first in `_send_command()`. A write to a closing port could mask the original read error.
+- Compare the return value of `write()` with the size of the encoded command including its terminator. Report a short write through the same critical failure path. The [firmware tests](conf_bias_engine/tests/test_serial_events.py) document that a partial command without a newline receives no reply.
+
+### Stage 5 record
+
+| Checkpoint | Result |
+| --- | --- |
+| Approval | The owner approved Stage 5 after [Round 28](DESIGN.md#round-28--emergency-release). The Arduino controls emergency release even when the Pi is unavailable. |
+| Startup error handling | The separate configuration exception was reverted. [main.py](conf_bias_engine/main.py) retains the nested `try` blocks so configuration errors are handled only during construction and communication failures are handled throughout the run. |
+| Firmware | The [host simulations](conf_bias_engine/tests/test_serial_events.py) verified the 900,000 ms boundary, simultaneous release of held magnets without a Pi command, blocked release, final confirmation and recovery from tag loss via either release command. |
+| Python | [Controller tests](conf_bias_engine/tests/test_experiment_controller.py) and [application tests](conf_bias_engine/tests/test_main.py) verified emergency reset without a duplicate command, preserved progress after tag loss, timely and late all-clear, one diagnostic per delayed release and a fresh session after confirmation. |
+| Serial and configuration | [Communicator tests](conf_bias_engine/tests/test_arduino.py) and application tests covered clean shutdown, read failure priority, skipped writes, rejected commands, open and write errors, timeouts, short writes, logging, cleanup and exit status. [Configuration tests](conf_bias_engine/tests/test_config.py) covered valid, missing and invalid durations. |
+| Regression suite | All 106 tests passed with `python -B -m unittest discover -s conf_bias_engine/tests` in the project virtual environment, including 16 firmware tests. Coverage includes a late confirmation received between timer checks and a single blocked release while another slot accepts a tile. |
+| Nano build | `arduino-cli compile --fqbn arduino:avr:nano arduino_controller` succeeded with the AVR core and MFRC522 library. The sketch uses 8,344 bytes of flash and 438 bytes of global RAM. |
+| Hardware pending | No firmware upload or physical tests. Verify the magnet rating, duty cycle, release behavior and serial disconnect handling on the installed system before deployment. |
 
 ## Dependencies to revisit
 
-- **Stage 5.** Decide how to propagate serial read failures to the main thread, handle failed writes, report errors and recover or exit. Include the case where a callback tries to write after the reader has closed the port.
-- **Stage 5.** The [protocol file](serial_protocol.json) and [firmware](arduino_controller/serial_handler.cpp) disagree on error events. The [slot timer](arduino_controller/tile_slot.cpp) currently releases one slot after 15 seconds. Resolve the permissible hardware hold time, the coordinated emergency release and `TAG_LOST` handling before the physical demo.
-- **Stage 5.** Have [ArduinoCommunicator](conf_bias_engine/arduino.py) validate incoming slot and answer button indices. Log a warning and skip the callback when a serial event contains an out-of-range index.
+- **Deferred in Round 22.** Revisit general incoming event validation, including warnings and rejection of out-of-range serial indices, after Stage 5.
+- **Deferred in Round 23.** Reconsider a heartbeat later. Discuss startup and recovery restrictions only if a heartbeat is adopted.
 - **Stage 6.** The [schematic](electronics_design/easyEDA_files/conf-bias.json) assigns D4 to LED1. The [firmware](arduino_controller/arduino_controller.h) uses D4 for RFID reset. Confirm the installed wiring and resolve the discrepancy before driving the indicators.
 - **Stage 7.** Use the [agreed display geometry](DESIGN.md#4-software-architecture). The detailed main window questions from Round 8 remain deferred.
 - **Stage 8.** Connect graphics and the completed hardware interfaces to the Stage 4 loop. Verify responsiveness under idle and sustained serial traffic and preserve the behavior covered by the [communicator tests](conf_bias_engine/tests/test_arduino.py). Reuse the [verification scenarios](DESIGN.md#8-verification-plan) across stages.

@@ -4,7 +4,7 @@
 const unsigned long POLL_MS = 75;
 const unsigned long ACTIVATION_DELAY_MS = 250;
 const unsigned long TAG_LOSS_MS = 2000;
-const unsigned long MAX_HOLD_MS = 15000;    // maximal time an electromagnet can stay on before automatic release (the exhibit timeout should be shorter than this).
+const unsigned long MAX_HOLD_MS = 900000UL; // 15 minutes before an emergency release of all slots.
 const unsigned long RELEASE_TIME_MS = 1500; // Time the released tile must go unread before the slot clears.
 const unsigned long RELEASE_FAIL_MS = 3000; // Minimum interval between blocked-release reports.
 
@@ -25,6 +25,7 @@ void TileSlot::releaseTile(unsigned long now)
 
   case Phase::WAITING:
   case Phase::HOLDING:
+  case Phase::LOST:
     digitalWrite(magnet, LOW);
     phase = Phase::RELEASING;
     phaseStartedAt = now;
@@ -33,11 +34,22 @@ void TileSlot::releaseTile(unsigned long now)
   }
 }
 
+bool TileSlot::holdTimedOut(unsigned long now) const
+{
+  return phase == Phase::HOLDING && now - phaseStartedAt >= MAX_HOLD_MS;
+}
+
+void TileSlot::reportHoldTimeout() const
+{
+  SerialEvents::errorEvent(SerialEvents::SlotError::HoldTimeout, slotIndex, expectedUid);
+}
+
 void TileSlot::checkTimers(unsigned long now)
 {
   switch (phase)
   {
   case Phase::EMPTY:
+  case Phase::LOST:
     break;
   case Phase::WAITING:
     if (now - lastSeenAt >= TAG_LOSS_MS)
@@ -47,13 +59,8 @@ void TileSlot::checkTimers(unsigned long now)
     if (now - lastSeenAt >= TAG_LOSS_MS)
     {
       digitalWrite(magnet, LOW);
-      phase = Phase::EMPTY;
-      phaseStartedAt = now;
+      phase = Phase::LOST;
       SerialEvents::errorEvent(SerialEvents::SlotError::TagLost, slotIndex, expectedUid);
-    }
-    else if (now - phaseStartedAt >= MAX_HOLD_MS)
-    {
-      releaseTile(now);
     }
     break;
   case Phase::RELEASING:
@@ -68,7 +75,7 @@ void TileSlot::checkTimers(unsigned long now)
 
 void TileSlot::pollIfDue(unsigned long now, bool releaseAllTileInProgress)
 {
-  if (now - lastPollAt < POLL_MS)
+  if (phase == Phase::LOST || now - lastPollAt < POLL_MS)
     return;
   lastPollAt = now;
 
@@ -120,6 +127,10 @@ void TileSlot::processUid(const MFRC522::Uid &uid, unsigned long now)
   case Phase::HOLDING:
     if (sameTile)
       lastSeenAt = now;
+    return;
+
+  case Phase::LOST:
+    // The tag may have been lost while this read was in progress.
     return;
 
   case Phase::RELEASING:

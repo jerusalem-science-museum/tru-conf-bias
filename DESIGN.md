@@ -2,14 +2,14 @@
 
 ## Where to resume
 
-**Current — Stage 4 implemented and verified in simulation.** [Round 21](#round-21--logging-and-the-main-loop) settled the final design. The [Stage 4 record](IMPLEMENTATION_PLAN.md#stage-4-record) covers verification and the remaining hardware work. The next design discussion is Stage 5, Arduino communication and hardware protection.
+**Current — Stage 5 implemented.** [Round 28](#round-28--emergency-release) confirmed that the Arduino initiates emergency release. The [Stage 5 record](IMPLEMENTATION_PLAN.md#stage-5-record) covers verification and outstanding hardware checks. The next design stage is slot indicators.
 
 | Checkpoint | Where things stand |
 | --- | --- |
 | Agreed design | Sections 5–6 describe shared catalogs, immutable experiment definitions and one session per play. The session has four phases. The [controller](conf_bias_engine/experiment_controller.py) handles the fifth exhibit state, `RESETTING`, along with visitor timers. |
 | Implemented | [Main](conf_bias_engine/main.py) loads the content and settings before opening serial. It runs the event loop and connects the controller to the communicator and [logging display](conf_bias_engine/logging_display.py). Each new session waits for `ALL_SLOTS_CLEAR`. |
-| Verified | All 86 tests passed before the Arduino timeout and content path configuration changes. A simulated serial connection exercised the running application with the starter YAML, both answer outcomes, a manual reset, both visitor timeouts and a final all-clear. The updated configuration tests and physical hardware checks remain pending. |
-| Still open | Section 9 tracks deferred work. The slot lights need a command, `TAG_LOST` handling is undecided and the current 15-second per-slot firmware cutoff still needs the planned emergency release behavior. |
+| Verified | All 106 tests passed, including the firmware simulations. The sketch compiled for the Arduino Nano. |
+| Still open | Verify the 15-minute hold limit and repeated use on the actual assembly before deployment. Section 9 tracks deferred work. |
 
 The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) is in this repository. The original HTML demo, `מה הכלל_ (גרסת ניסיון) (2).html`, sits one directory above it in the local workspace. Section 3 records which prototype behaviors were adopted or deferred.
 
@@ -86,7 +86,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q5. What renews the inactivity timer? | Count all input or only meaningful progress. | The first accepted tile starts `inactivity_timeout_seconds`. Each subsequent accepted tile renews it, including the third. | An ignored event cannot keep a session alive. A possible warning and extension action are deferred. |
 | Q6. How long is the result visible? | Keep the inactivity timer or use a separate duration. | Selecting an answer ends the inactivity timer and starts `end_of_experiment_timeout_seconds`. | Reading time can be adjusted independently of testing time. |
 | Q7. When can the next session start? | Start after issuing the release command or wait for physical release events. | Enter `RESETTING` and wait for confirmation. Round 4 originally required every expected `TILE_RELEASED` event. Round 5 makes `ALL_SLOTS_CLEAR` authoritative. | Switching off a magnet does not guarantee that the tile has cleared. |
-| Q8. What happens on `TAG_LOST`? | Remove the test, retain the test or restart the round. | **Open by request.** | The diagram leaves this event unresolved. |
+| Q8. What happens on `TAG_LOST`? | Remove the test, retain the test or restart the round. | Deferred until Round 24, which retained the test. | The experiment phase stays unchanged. |
 | Q9. What happens on emergency magnet timeout? | Continue the current session or reset the entire exhibit. | The Arduino initiates release of all tiles and reports the error. Python logs it and enters the reset sequence. | The release is already underway. The next session still needs confirmation that the tiles have cleared. |
 | Q10. Where are durations configured? | Embed values in Python or use the application configuration. | Keep exhibit durations in `config.yaml`. The independent maximum hold time stays in firmware. | Tune visitor timing separately from hardware protection. Exact durations are open. |
 
@@ -188,7 +188,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q3 and Q9. Who can change a slot? | Expose a mutable list or let the session manage its own records. | A mutable `ExperimentSession` keeps three private positions. An empty position holds `None`. An occupied position holds a frozen `TileTest(item, uid, fits)`. | The position supplies the slot index. Round 16 removed the originally planned read-only tuple property. |
 | Q4. Who resolves the UID? | The controller or the session. | The controller looks up the UID and passes the recognized item and exact UID to the session. | The controller handles unknown tags and requests their release. |
 | Q6. What if two slots report the same UID? | Count tests by unique UID or by occupied slot. | Accept each previously empty slot, even for the same UID. | A further detection in an occupied slot cannot replace its record. The catalog still forbids assigning one UID to different items. |
-| Q7. What happens to invalid indices? | Raise an exception or ignore the input. | The session ignores indices outside slots 0–2 and answer buttons 0–4. In Stage 5, the communicator should warn and discard out-of-range serial events. | Negative indices must never select the last slot or option. |
+| Q7. What happens to invalid indices? | Raise an exception or ignore the input. | The session ignores indices outside slots 0–2 and answer buttons 0–4. Round 22 deferred additional validation in the communicator. | Negative indices must never select the last slot or option. |
 | Q8. What must the session remember after an answer? | Retain the selected rule or only enough state to prevent a second answer. | Resolved in Round 14. | The existing `ExperimentDefinition.is_correct_answer(rule)` already scores a supplied rule and returns a boolean. |
 
 ### Round 14 — Session phases and scoring
@@ -268,6 +268,66 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q3. Where does the temporary display live? | Keep it with startup code or in a separate module. | Put `LoggingDisplay` in `conf_bias_engine/logging_display.py`. | The controller can use the same three screen requests when graphics arrive. |
 | Q4. When should serial failure handling change? | Change it with the loop or defer it to the communication stage. | Preserve current read and write failure behavior in Stage 4. Review propagation, reporting and recovery in Stage 5. | The event loop refactor can be tested independently of the failure policy. |
 
+### Round 22 — Arduino communication and hardware protection
+
+| Question | Decision and implications |
+| --- | --- |
+| Q1. Which error format? | Keep `ERROR <error_type> <details>`. [serial_protocol.json](serial_protocol.json) documents the existing messages. Neither device loads it at runtime. |
+| Q2. Validate every incoming event? | Defer additional event validation, including communicator index checks. Preserve existing checks. |
+| Q3. What timing values should Stage 5 use? | The owner selected 120 seconds of inactivity, 60 seconds for the result and a 15-minute firmware limit. These are design targets. The permissible hold duration and duty cycle of the installed hardware remain unverified. |
+| Q4. How should the Arduino report hold expiry? | Initiate a full release and report `ERROR HOLD_TIMEOUT <slot_index> <uid>`. Python clears indicators, cancels visitor timers and waits for `ALL_SLOTS_CLEAR` without issuing another release. |
+| Q5. What happens on `TAG_LOST`? | The owner proposed keeping the accepted test and indication while preventing the magnet from reactivating until reset. Round 24 confirmed this behavior. |
+| Q6. What if release of a single unknown tile is blocked? | Keep playing with the other slots. The communicator already logs each `RELEASE_BLOCKED`. Only a full release requires `ALL_SLOTS_CLEAR`. |
+| Q7. What if the final confirmation never arrives? | Only the Arduino's confirmation can finish reset. Round 23 added a diagnostic for a long wait. |
+| Q8–9. What if communication fails? | Treat rejected commands as critical communication failures. Round 23 chose a controlled exit with an error. |
+| Q10. Should Arduino detect an unresponsive Pi? | Initially proposed a heartbeat. Round 23 deferred the feature and the related startup behavior. |
+
+### Round 23 — Release diagnostics and communication failures
+
+| Question | Decision and implications |
+| --- | --- |
+| Q1. What would change after tag loss? | Both release commands already call `TileSlot::releaseTile()`. Today a lost tag leaves the slot `EMPTY`. Round 24 approved the new `LOST` phase. |
+| Q2. How should Python report a missing all-clear? | Add `experiment.release_timeout_seconds` with an initial value of 5. Reuse the controller deadline, log one error on expiry and keep waiting for a valid `ALL_SLOTS_CLEAR`. No automatic retry. |
+| Q3. How should Python handle a critical communication failure? | Use `ArduinoCommunicationError` to report failures to the main thread. Log once, clean up and return a nonzero exit status. Automatic reconnection is outside Stage 5. |
+| Q4–7. When should we design heartbeat and startup restrictions? | Defer the heartbeat. Revisit startup and recovery restrictions only if the feature is adopted later. The existing startup full release remains in place. |
+
+### Round 24 — Lost slots and serial writes
+
+| Question | Decision and implications |
+| --- | --- |
+| Q1. How does a lost slot recover? | After tag loss during a hold, switch off the magnet, report `TAG_LOST` once and enter `LOST`. Ignore further detections there. Both `RELEASE_ALL` and a targeted `RELEASE_TILE` move the slot into the existing `RELEASING` phase. This also handles a delayed rejection of an unknown UID. |
+| Q2. How long may a serial write wait? | Add `arduino.serial_write_timeout_seconds` with an initial value of 1. Pass it as `write_timeout` when opening the port. Handle a write timeout as a communication failure. |
+| Q3–4. How should the reader report a failure? | Keep Python exceptions out of the incoming data queue. Round 25 settled the replacement for the stop marker. |
+| Should Python check the byte count after writing? | Round 25 confirmed this check. A partial write can omit the newline, leaving the Arduino waiting for the rest of the line. |
+
+### Round 25 — Reader state and incomplete writes
+
+| Question | Decision and implications |
+| --- | --- |
+| Q1. What belongs in the event queue? | Only complete serial lines. Replace the `None` marker with a separate event. Store the read exception in `_read_error` before signaling completion. Keep `_stop_requested` for the main thread to request shutdown. |
+| Q2. Which takes priority after a read failure? | Once the main thread observes a failure, skip pending gameplay events and raise `ArduinoCommunicationError`. |
+| Q3. How do we detect an incomplete write? | Compare the count returned by `write()` with the number of encoded bytes including the line ending. Treat a short write as a communication failure. |
+
+### Round 26 — Reader shutdown and event dispatch
+
+| Question | Decision and implications |
+| --- | --- |
+| Q1. When should `process_next_event()` check the reader? | Name the event `_reader_stopped`. Check it once after the queue wait, whether a line arrived or the wait timed out, before dispatching anything. If the reader stopped, raise the recorded failure or return `False` for a clean stop. Otherwise dispatch any available line and return `True`. |
+| Q2. Could a write still succeed after a read failure? | Yes, until the reader closes the shared port. Even if the write succeeds, the reader can no longer receive a response such as `ALL_SLOTS_CLEAR`. Round 27 settled how to handle this case. |
+
+### Round 27 — Sending commands after a read failure
+
+| Question | Decision and implications |
+| --- | --- |
+| Q1. Should a recorded read failure prevent a write? | Yes. Call `_raise_if_read_failed()` at the start of `_send_command()`. Add a short comment explaining that the reader can no longer receive replies and that a write to the closed port could obscure the original error. Keep independent write checks because a failure can occur after this check. |
+
+### Round 28 — Emergency release
+
+| Question | Decision and implications |
+| --- | --- |
+| Who initiates emergency release? | The Arduino calls the same `releaseAllTiles()` function used by `RELEASE_ALL` and then reports `ERROR HOLD_TIMEOUT <slot_index> <uid>`. A failed Pi or serial connection must not prevent the magnets from switching off. |
+| What does the Pi do? | The communicator logs the cause and calls the controller's `_on_hold_timeout()`. It calls `_begin_reset(release_already_started=True)` so Python resets the exhibit without sending another command. Both reset paths wait for `ALL_SLOTS_CLEAR`. |
+
 ## 4. Software architecture
 
 | Component | Agreed responsibility |
@@ -280,7 +340,9 @@ The [session](conf_bias_engine/experiment_session.py) owns the logic of one play
 
 **Main loop.** [Main](conf_bias_engine/main.py) runs callback dispatch and timer checks on the main thread. A background reader queues complete serial lines. Stage 8 will integrate the finished graphics and hardware interfaces.
 
-**Arduino timeouts.** [config.yaml](config.yaml) sets `arduino.serial_read_timeout_seconds` to 0.25 for the background reader and `arduino.event_queue_timeout_seconds` to 0.01 for the main thread's wait on an empty queue. Both settings are required. The reader can notice a stop request during serial silence, and the main thread can check visitor deadlines without waiting for input.
+**Error handling.** In `main()`, the inner `try` handles `ContentLoadError` and treats `KeyError` and `ValueError` as configuration errors only while constructing `Main`. This keeps errors raised by `application.run()` from being misreported as configuration failures. The outer `try` handles `ArduinoCommunicationError` during both startup and operation.
+
+**Arduino timeouts.** [config.yaml](config.yaml) requires three settings under `arduino`. The reader waits up to 0.25 seconds per read (`serial_read_timeout_seconds`). A write has a one-second limit (`serial_write_timeout_seconds`). The main thread waits up to 0.01 seconds on an empty queue (`event_queue_timeout_seconds`) so it can check deadlines during serial silence.
 
 **Development display.** `Main` passes a temporary [LoggingDisplay](conf_bias_engine/logging_display.py) to the controller. It logs the example names, choices in button order, selected answer and correct rule.
 
@@ -401,8 +463,9 @@ The solid arrows show object references. The correct rule is the same object as 
 ```yaml
 experiment:
   content_dir: "content"
-  inactivity_timeout_seconds: 30
-  end_of_experiment_timeout_seconds: 10
+  inactivity_timeout_seconds: 120
+  end_of_experiment_timeout_seconds: 60
+  release_timeout_seconds: 5
 ```
 
 `get_experiment_config()` resolves relative paths from the directory containing `config.yaml`, regardless of where Python starts. It preserves absolute paths. `Main` passes `experiment_config.content_dir` to the content loader. All catalog filenames and image paths are relative to that content directory.
@@ -568,7 +631,7 @@ An accepted button press selects `definition.options[button_index]`. Passing tha
 
 ### State diagram
 
-The first accepted tile is also the first test. A green or red result counts equally. The emergency transitions refer to the planned firmware event for a magnet timeout. The response to `TAG_LOST` remains undecided.
+The first accepted tile is also the first test. A green or red result counts equally. The emergency transitions refer to `HOLD_TIMEOUT`. A `TAG_LOST` warning preserves the accepted test, slot indication, experiment phase and current deadline. The affected magnet stays off until the slot completes release.
 
 ```mermaid
 stateDiagram-v2
@@ -597,11 +660,11 @@ The session returns `RESULT` once it has a selected rule. Until then, zero occup
 | `RESULT` | 3 | Reveal the answer. Keep the tiles and lights in place. Accept a restart. | Cancel inactivity timing. Start `end_of_experiment_timeout_seconds` when the result appears. |
 | `RESETTING` | No session at startup, otherwise 0–3 tests | Stop accepting tests, answers and further restart requests. Process hardware events and wait for `ALL_SLOTS_CLEAR`. | Neither visitor timer runs. |
 
-The controller maintains a single `_deadline` using a monotonic clock. The two visitor intervals live under `experiment` in `config.yaml`. The [initial values](IMPLEMENTATION_PLAN.md#stage-4-timing-configuration) are for simulation. The independent maximum magnet hold time stays in firmware.
+The controller maintains a single `_deadline` using a monotonic clock. The two visitor intervals and the release diagnostic interval live under `experiment` in `config.yaml`. The independent maximum magnet hold time stays in firmware.
 
 **Deadline precedence.** Check for expiry in `update()` and before handling every tile detection or answer press. If a deadline is active and `now >= _deadline`, enter `RESETTING` and ignore that gameplay event. A button message received at 29.99 seconds and processed at 30.01 seconds misses a 30-second deadline under this rule.
 
-**Deferred diagnostic.** Revisit `release_timeout_seconds` when designing communication failure handling. It would tell Python when to warn about a missing or delayed `ALL_SLOTS_CLEAR` reply. The Arduino already reports a still-readable original tag via `ERROR RELEASE_BLOCKED`. Expiry would never force the exhibit into `READY`.
+**Stage 5 release diagnostic.** While waiting for a full release, reuse `_deadline` for `experiment.release_timeout_seconds`. After five seconds, log an error once, clear the deadline and stay in `RESETTING`. Accept a late `ALL_SLOTS_CLEAR` normally. Clear the deadline on timely confirmation too. A single-slot release does not start this timer.
 
 ### One accepted test per slot
 
@@ -629,25 +692,26 @@ For example, accepting a tile in slot 2, reading it again and accepting another 
 
 - The [firmware](arduino_controller/arduino_controller.h) uses slots 0–2, answer buttons 0–4 and a separate restart button. Pressing restart emits `RESET`. Python can send `RELEASE_ALL` or `RELEASE_TILE` for a single slot.
 - The [serial sender](arduino_controller/serial_handler.cpp) represents a UID as uppercase hexadecimal text, preserving leading zeros. The [protocol file](serial_protocol.json) specifies 4, 7 or 10 bytes per UID.
-- The communicator exposes callbacks for `RESET`, `TILE_DETECTED`, `BUTTON_PRESSED`, `TILE_RELEASED` and `ALL_SLOTS_CLEAR`. Each call to `process_next_event()` dispatches at most one event in arrival order on the calling thread.
+- The communicator exposes callbacks for `RESET`, `TILE_DETECTED`, `BUTTON_PRESSED`, `TILE_RELEASED`, `ALL_SLOTS_CLEAR` and `ERROR HOLD_TIMEOUT`. Each call to `process_next_event()` dispatches at most one event in arrival order on the calling thread.
 - **Full release.** Python's `release_all_tiles()` sends `RELEASE_ALL` and returns immediately after writing the command. The communicator logs individual `(slot_index, uid)` reports even without a registered release callback. The controller uses `set_on_all_slots_clear_callback(callback)` for the final zero-argument notification. The Arduino sends that notification once per completed full release, even for an empty board. A standalone `RELEASE_TILE` does not trigger it.
-- The firmware and [serial tests](conf_bias_engine/tests/test_serial_events.py) use `ERROR` with an error type. The protocol file instead lists `SLOT_ERROR` and `COMMAND_ERROR`. This discrepancy remains open for the error-handling work.
+- The firmware and [serial tests](conf_bias_engine/tests/test_serial_events.py) use `ERROR` followed by an error type. The protocol documentation lists the remaining fields for each type. Slot errors carry a slot index and UID. Command errors carry a quoted command or the captured prefix of an oversized command.
 
-### Agreed work for a later implementation
+### Fault handling
 
-- **Slot lights.** The two indicator methods on `ArduinoCommunicator` are stubs. Stage 6 will define the serial commands and implement the physical behavior. The current serial commands cover release only.
-- **Emergency release.** The [current slot timer](arduino_controller/tile_slot.cpp) starts independently for each magnet and releases just that slot after 15 seconds without reporting why. The agreed behavior requires a substantially longer hardware limit, release of all tiles when it is reached, and an explicit timeout error to the Pi. The final limit needs to account for the hardware's permissible hold time.
-- **Recovery.** The communicator currently logs errors. It will need to forward them to the exhibit logic. A blocked release can generate `ERROR RELEASE_BLOCKED`. A lost tag can generate `ERROR TAG_LOST` without a later release event.
+- **Emergency release.** Each magnet has an independent [15-minute limit](arduino_controller/tile_slot.cpp). When any hold expires, the Arduino switches off all the magnets and reports `HOLD_TIMEOUT` with the triggering slot and UID. The controller enters `RESETTING` and waits for the all-clear.
+- **Lost tag.** After two seconds without the expected UID during a hold, the Arduino switches off that magnet, reports `TAG_LOST` once and enters `LOST`. The slot ignores all tags until a targeted or full release starts the quiet period.
+- **Blocked release.** The communicator logs each `RELEASE_BLOCKED`. Other slots remain playable during a single-slot release. A blocked full release keeps the controller in `RESETTING`.
+- **Communication failure.** The reader stores read errors separately from incoming lines. A known failure takes priority over queued gameplay and subsequent writes. Serial open, read and write failures, including timeouts on writes, incomplete writes and command rejections, raise `ArduinoCommunicationError`. The application cleans up, logs the cause once and exits with status 1.
 
 ### What the all-clear event confirms
 
-The [slot state machine](arduino_controller/tile_slot.cpp) already moves both pending and held tiles into `RELEASING` on a release request. It keeps the original UID under observation. Once that UID has gone unread for 1.5 seconds, the slot enters `EMPTY` and reports its release. The final event confirms that all three state machines have reached `EMPTY`. A different tag could still be present, or a reader could have missed a tag. This signal cannot prove that the physical recesses are vacant.
+The [slot state machine](arduino_controller/tile_slot.cpp) moves pending, held and lost tiles into `RELEASING` on a release request. It keeps the original UID under observation. Once that UID has gone unread for 1.5 seconds, the slot enters `EMPTY` and reports its release. The final event confirms that all three state machines have reached `EMPTY`. A different tag could still be present, or a reader could have missed a tag. This signal cannot prove that the physical recesses are vacant.
 
 ### Preventing new activations during a full release
 
-The [sketch](arduino_controller/arduino_controller.ino) includes [arduino_controller.h](arduino_controller/arduino_controller.h). The controller functions already share the `tileSlots` array. They can share one `releaseAllTileInProgress` flag in the same way. Its value persists across calls to `loop()`, which can keep its existing three calls.
+The [sketch](arduino_controller/arduino_controller.ino) includes [arduino_controller.h](arduino_controller/arduino_controller.h). The controller functions share the `tileSlots` array and the `releaseAllTileInProgress` flag across calls to `loop()`.
 
-1. Start with `releaseAllTileInProgress` set to `false`. When `handleCommands()` accepts `RELEASE_ALL`, set it to `true` and begin releasing the slots. The planned emergency release should use the same mechanism.
+1. Start with `releaseAllTileInProgress` set to `false`. Both an accepted `RELEASE_ALL` command and a hold timeout call `releaseAllTiles(now)`, which sets the flag and begins releasing the slots.
 2. On each subsequent pass, `handleTileDetection()` services the timers and passes the flag's current value to `pollIfDue()`. During full release, process reads only for slots still in `RELEASING`. Check the phase after the last timer check because it can change during an RFID read. Always finish reader cleanup.
 3. After servicing the slots, `handleTileDetection()` checks whether a full release is in progress and all three slots are `EMPTY`. If so, send `ALL_SLOTS_CLEAR` once and set `releaseAllTileInProgress` to `false`.
 
@@ -665,7 +729,7 @@ The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise 
 | Present a new tile in an empty slot while another slot is releasing. | The new magnet stays off until the Arduino sends `ALL_SLOTS_CLEAR`. Normal detection then resumes. |
 | Reset after a full round. Deliver `ALL_SLOTS_CLEAR` with no preceding `TILE_RELEASED` reports. | The controller starts a fresh session without a missing-release warning. |
 | Deliver a duplicate `ALL_SLOTS_CLEAR` during active play. | Log a warning. Keep the same session, display and deadline. Do not draw another definition. |
-| Release one unknown tile using `RELEASE_TILE` during play. | Its release does not emit a full-board confirmation or start a new round. |
+| Release one unknown tile using `RELEASE_TILE` during play. | Other slots remain playable even if the release is blocked. Its release does not emit a full-board confirmation or start a new round. |
 | Wait in `READY` past both configured visitor timeouts. Press an answer button, then restart. | Only restart refreshes the session. The new session also waits indefinitely. |
 | Accept a first tile, then repeat its detection and press an answer button. | One test is stored. Only the first detection starts the timer. Ignored input leaves the deadline unchanged. |
 | Accept a second and third tile near the inactivity deadline. | Each acceptance renews the deadline. The visitor receives the full inactivity interval to choose. |
@@ -685,7 +749,10 @@ The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise 
 | Automated test. Use uneven row spacing and a nonzero main window origin. Exercise indices 0–4 in separate sessions, varying the position of the correct rule. | Each row appears at its configured center. Each button selects the rule displayed beside it and scores correctly. |
 | Press another answer button after scoring. | The first result stays unchanged. |
 | Restart with only one experiment available. | The old tiles are released. The same definition starts a new session without any previous tests or answer. |
-| Reach the emergency hold limit. | All magnets switch off. Python logs the distinct error, clears indicators and enters `RESETTING` while the tiles are released. |
+| Reach the emergency hold limit without a command from the Pi. | All magnets switch off before the Arduino reports `HOLD_TIMEOUT`. A connected Pi logs the cause, clears indicators and waits for `ALL_SLOTS_CLEAR` without sending another release. |
+| Lose a held tag and present it again or try a replacement. | The slot stays off, the accepted test remains and the other slots can still be used. Either release command starts the quiet period. |
+| Delay the all-clear past the configured five seconds. | Python logs one error and continues waiting. A late confirmation starts a fresh play. |
+| Disconnect during a callback with events waiting in the queue. | Python skips queued events, reports the read failure once and exits with status 1. |
 | Inspect the installed display with the Animals example. | Eagle, owl and dove appear from left to right. Each illustration and its names fit the opening. The five trilingual rows line up with buttons 0–4 from top to bottom. |
 | Adjust one row's vertical center after fabrication. | Only that row moves. Its rule and button assignment stay the same. |
 
@@ -702,9 +769,9 @@ Perform this check at setup and after hardware changes. It is separate from the 
 
 ### Remaining design branches
 
-- **Lifecycle** — keep `TAG_LOST` open for later discussion. Address a missing final `ALL_SLOTS_CLEAR` event alongside communication failures.
+- **Lifecycle** — revisit heartbeat and related startup restrictions in a later stage if needed.
 - **Display** — main window details from Round 8 are deferred. Trilingual text rendering, the graphics library and integration with the event loop remain open.
-- **Hardware I/O** — light commands and fault handling.
+- **Hardware I/O** — implement the slot indicator stubs in Stage 6. Verify the permissible magnet hold time and duty cycle on the installed assembly. Further event validation and a heartbeat remain deferred.
 - **Application structure** — Stage 4 covers the main event loop and simulation. Final graphics integration and deployment remain for later stages.
 
 ### Future option — Timestamp serial events

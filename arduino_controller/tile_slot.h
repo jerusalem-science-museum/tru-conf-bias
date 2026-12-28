@@ -11,14 +11,16 @@ public:
   /// Call once after configuring the output pins and starting SPI.
   void init(byte slotIndex, byte magnetPin, byte chipSelectPin, byte resetPin);
 
-  /// Cancel a pending activation or release a held tile. Repeated requests preserve the release timers.
+  /// Release a pending, held or lost tile. Repeated requests preserve the release timers.
   void releaseTile(unsigned long now);
 
   bool isEmpty() const { return phase == Phase::EMPTY; }
 
-  /// Check deadlines on every loop pass using the current millis() value.
-  /// Expire unconfirmed tiles, switch the magnet off on tag loss or hold timeout,
-  /// and return a releasing slot to EMPTY after a full interval without reading the released tile.
+  /// The controller releases all slots before reporting the slot that hit its limit.
+  bool holdTimedOut(unsigned long now) const;
+  void reportHoldTimeout() const;
+
+  /// Check for tag loss and completion of the release quiet period.
   void checkTimers(unsigned long now);
 
   /// Poll this rfidReader if its scan interval has elapsed at the supplied millis() value.
@@ -26,7 +28,7 @@ public:
   void pollIfDue(unsigned long now, bool releaseAllTileInProgress);
 
 private:
-  enum class Phase : byte { EMPTY, WAITING, HOLDING, RELEASING };
+  enum class Phase : byte { EMPTY, WAITING, HOLDING, LOST, RELEASING };
 
   MFRC522 rfidReader;
   byte slotIndex;

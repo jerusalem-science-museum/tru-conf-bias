@@ -6,6 +6,10 @@ from threading import Event, Thread
 from conf_bias_engine.utils.logging import LOGGER
 
 
+class ArduinoCommunicationError(Exception):
+    """A serial failure or rejected command that prevents continued operation."""
+
+
 class ArduinoCommunicator:
     """Manage serial communication with the Arduino."""
 
@@ -19,17 +23,20 @@ class ArduinoCommunicator:
         self._ser = ser
         self._logger = LOGGER
         self._stop_requested = Event()
+        self._reader_stopped = Event()
+        self._read_error: OSError | None = None
         self._serial_encoding = encoding
         self._serial_line_ending = line_ending
         self._serial_field_separator = field_separator
 
-        self._events_queue: Queue[str | None] = Queue()
+        self._events_queue: Queue[str] = Queue()
         self._reader = Thread(target=self._read_serial_lines, name="arduino-reader")
         self._reset_callback: Callable[[], None] | None = None
         self._on_button_pressed_callback: Callable[[int], None] | None = None
         self._on_tile_detected_callback: Callable[[int, str], None] | None = None
         self._on_tile_released_callback: Callable[[int, str], None] | None = None
         self._on_all_slots_clear_callback: Callable[[], None] | None = None
+        self._on_hold_timeout_callback: Callable[[], None] | None = None
 
     def set_reset_callback(self, callback: Callable[[], None]) -> None:
         """This callback is called when the reset button is pressed."""
@@ -58,19 +65,25 @@ class ArduinoCommunicator:
         """Report completion of a full release, even when no tiles were held."""
         self._on_all_slots_clear_callback = callback
 
+    def set_on_hold_timeout_callback(self, callback: Callable[[], None]) -> None:
+        """Report that the Arduino has started an emergency release."""
+        self._on_hold_timeout_callback = callback
+
     def start_reader(self) -> None:
         """Start reading serial lines in the background."""
         self._reader.start()
 
     def process_next_event(self, timeout_seconds: float = 0.0) -> bool:
-        """Dispatch one event or wait until timeout. Only the reader's end marker returns False."""
+        """Dispatch at most one event. Return False on a clean stop and raise on a read failure."""
         try:
             event = self._events_queue.get(timeout=timeout_seconds)
         except Empty:
-            return True
-        if event is None:
+            event = None
+        if self._reader_stopped.is_set():
+            self._raise_if_read_failed()
             return False
-        self._handle_event(event)
+        if event is not None:
+            self._handle_event(event)
         return True
 
     def stop_reader(self) -> None:
@@ -118,11 +131,15 @@ class ArduinoCommunicator:
                     continue
                 if line:
                     self._events_queue.put(line)
-        except OSError:
-            self._logger.exception("Could not read from the Arduino")
+        except OSError as error:
+            self._read_error = error
         finally:
-            self._events_queue.put(None)  # Wake the consumer after the last queued event.
+            self._reader_stopped.set()
             self._ser.close()
+
+    def _raise_if_read_failed(self) -> None:
+        if self._read_error is not None:
+            raise ArduinoCommunicationError(f"Could not read from the Arduino: {self._read_error}") from self._read_error
 
     def _handle_event(self, event: str) -> None:
         # TODO: should we add a break or return at every case's end?
@@ -151,7 +168,7 @@ class ArduinoCommunicator:
             case "ERROR":
                 # TODO: validate error types from some list of known errors?
                 if len(parts) < 3:
-                    self._logger.warning("Invalid SLOT_ERROR event from Arduino: %r", event)
+                    self._logger.warning("Invalid ERROR event from Arduino: %r", event)
                     return
                 error_type = parts[1]
                 error_info = " ".join(parts[2:])
@@ -183,13 +200,29 @@ class ArduinoCommunicator:
             self._on_all_slots_clear_callback()
 
     def _handle_error(self, error_type: str, error_info: str) -> None:
+        if error_type in ("UNKNOWN_COMMAND", "INVALID_ARGUMENT", "COMMAND_TOO_LONG"):
+            raise ArduinoCommunicationError(f"Arduino rejected command: {error_type} {error_info}")
+        if error_type == "HOLD_TIMEOUT":
+            self._logger.error("Arduino started emergency release: HOLD_TIMEOUT %s", error_info)
+            if self._on_hold_timeout_callback is not None:
+                self._on_hold_timeout_callback()
+            return
         self._logger.warning("Received error event from Arduino: ERROR %s: %s", error_type, error_info)
 
     def _send_command(self, command_name: str, **fields: int | str) -> None:
+        # Writing to a closing port could mask the original read failure.
+        self._raise_if_read_failed()
         command_message = command_name
         for value in fields.values():
             command_message += f"{self._serial_field_separator}{value}"
 
         self._logger.info("Sending command to Arduino: %s", command_message)
-        command_message += self._serial_line_ending
-        self._ser.write(command_message.encode(self._serial_encoding))
+        data = (command_message + self._serial_line_ending).encode(self._serial_encoding)
+        try:
+            written = self._ser.write(data)
+        except OSError as error:
+            raise ArduinoCommunicationError(f"Could not send {command_message} to the Arduino: {error}") from error
+        if written != len(data):
+            raise ArduinoCommunicationError(
+                f"Incomplete write to the Arduino for {command_message}: sent {written} of {len(data)} bytes"
+            )

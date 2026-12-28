@@ -13,7 +13,7 @@ namespace SerialProtocol
 /// Each call sends one complete line as defined in serial_protocol.json.
 namespace SerialEvents
 {
-  enum class SlotError : byte { TagLost, ReleaseBlocked };
+  enum class SlotError : byte { TagLost, ReleaseBlocked, HoldTimeout };
   enum class CommandError : byte { UnknownCommand, InvalidArgument, CommandTooLong };
 
   /// Report a confirmed tile when the slot starts holding it.

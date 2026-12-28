@@ -18,11 +18,12 @@ class ExperimentConfigTests(unittest.TestCase):
             "experiment:\n"
             "  content_dir: museum/content\n"
             "  inactivity_timeout_seconds: 30\n"
-            "  end_of_experiment_timeout_seconds: 2.5\n",
+            "  end_of_experiment_timeout_seconds: 2.5\n"
+            "  release_timeout_seconds: 5\n",
             encoding="utf-8",
         )
         directory = self.path.parent.resolve() / "museum/content"
-        self.assertEqual(config.get_experiment_config(), config.ExperimentConfig(directory, 30, 2.5))
+        self.assertEqual(config.get_experiment_config(), config.ExperimentConfig(directory, 30, 2.5, 5))
 
     def test_absolute_content_dir_is_preserved(self):
         directory = self.path.parent.parent / "exhibit content"
@@ -30,7 +31,8 @@ class ExperimentConfigTests(unittest.TestCase):
             "experiment:\n"
             f"  content_dir: '{directory}'\n"
             "  inactivity_timeout_seconds: 30\n"
-            "  end_of_experiment_timeout_seconds: 10\n",
+            "  end_of_experiment_timeout_seconds: 10\n"
+            "  release_timeout_seconds: 5\n",
             encoding="utf-8",
         )
         self.assertEqual(config.get_experiment_config().content_dir, directory)
@@ -44,11 +46,15 @@ class ExperimentConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "experiment.content_dir"):
             config.get_experiment_config()
 
-    def test_both_timeouts_are_required(self):
+    def test_all_timeouts_are_required(self):
         for text, missing in (
             ("{}", "experiment"),
             ("experiment: {content_dir: content}", "inactivity_timeout_seconds"),
             ("experiment: {content_dir: content, inactivity_timeout_seconds: 30}", "end_of_experiment_timeout_seconds"),
+            (
+                "experiment: {content_dir: content, inactivity_timeout_seconds: 30, end_of_experiment_timeout_seconds: 10}",
+                "release_timeout_seconds",
+            ),
         ):
             with self.subTest(text=text):
                 self.path.write_text(text, encoding="utf-8")
@@ -56,46 +62,59 @@ class ExperimentConfigTests(unittest.TestCase):
                     config.get_experiment_config()
 
     def test_rejects_invalid_durations_and_names_the_setting(self):
-        for key in ("inactivity_timeout_seconds", "end_of_experiment_timeout_seconds"):
+        settings = {
+            "inactivity_timeout_seconds": "30",
+            "end_of_experiment_timeout_seconds": "10",
+            "release_timeout_seconds": "5",
+        }
+        for key in settings:
             for invalid in ("0", "-1", ".inf", ".nan", "true", "'30'", "null", "9" * 400):
                 with self.subTest(key=key, value=invalid):
-                    settings = {"inactivity_timeout_seconds": "30", "end_of_experiment_timeout_seconds": "10"}
-                    settings[key] = invalid
-                    lines = [f"  {name}: {value}" for name, value in settings.items()]
+                    values = {**settings, key: invalid}
+                    lines = [f"  {name}: {value}" for name, value in values.items()]
                     self.path.write_text("experiment:\n  content_dir: content\n" + "\n".join(lines), encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, key):
                         config.get_experiment_config()
 
 
 class ArduinoConfigTests(unittest.TestCase):
-    def test_loads_distinct_read_and_queue_timeouts(self):
+    def setUp(self):
+        self.settings = {
+            "serial_read_timeout_seconds": 0.4,
+            "serial_write_timeout_seconds": 1.5,
+            "event_queue_timeout_seconds": 0.005,
+        }
+
+    def test_loads_distinct_read_write_and_queue_timeouts(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.yaml"
             path.write_text(
-                "arduino:\n  serial_read_timeout_seconds: 0.4\n  event_queue_timeout_seconds: 0.005\n",
+                "arduino:\n"
+                "  serial_read_timeout_seconds: 0.4\n"
+                "  serial_write_timeout_seconds: 1.5\n"
+                "  event_queue_timeout_seconds: 0.005\n",
                 encoding="utf-8",
             )
             with patch.object(config, "CONFIG_FILE_PATH", path):
                 settings = config.get_arduino_config()
         self.assertEqual(settings.serial_read_timeout_seconds, 0.4)
+        self.assertEqual(settings.serial_write_timeout_seconds, 1.5)
         self.assertEqual(settings.event_queue_timeout_seconds, 0.005)
 
-    def test_both_timeouts_are_required(self):
-        settings = {"serial_read_timeout_seconds": 0.4, "event_queue_timeout_seconds": 0.005}
-        for key in settings:
+    def test_all_timeouts_are_required(self):
+        for key in self.settings:
             with self.subTest(key=key):
-                incomplete = settings.copy()
+                incomplete = self.settings.copy()
                 del incomplete[key]
                 with patch.object(config, "get_config", return_value={"arduino": incomplete}):
                     with self.assertRaisesRegex(KeyError, key):
                         config.get_arduino_config()
 
     def test_rejects_invalid_timeouts_and_names_the_setting(self):
-        for key in ("serial_read_timeout_seconds", "event_queue_timeout_seconds"):
+        for key in self.settings:
             for invalid in (0, -1, float("inf"), float("nan"), True, "0.1", None):
                 with self.subTest(key=key, value=invalid):
-                    settings = {"serial_read_timeout_seconds": 0.4, "event_queue_timeout_seconds": 0.005}
-                    settings[key] = invalid
+                    settings = {**self.settings, key: invalid}
                     with patch.object(config, "get_config", return_value={"arduino": settings}):
                         with self.assertRaisesRegex(ValueError, key):
                             config.get_arduino_config()

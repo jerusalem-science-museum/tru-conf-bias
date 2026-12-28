@@ -63,6 +63,7 @@ class SerialEventsTests(unittest.TestCase):
             "RESET",
             "ERROR TAG_LOST 1 04A10B7F",
             "ERROR RELEASE_BLOCKED 1 04A10B7F",
+            "ERROR HOLD_TIMEOUT 1 04A10B7F",
             "TILE_DETECTED 0 00010F10A0FEFF",
             "TILE_DETECTED 2 00010203040506070809",
             "BUTTON_PRESSED 0",
@@ -89,6 +90,39 @@ class SerialEventsTests(unittest.TestCase):
             "TILE_RELEASED 0 00000001",
             "TILE_RELEASED 1 00000002",
             "ALL_SLOTS_CLEAR",
+        ])
+
+    def test_hold_timeout_releases_every_slot_without_a_command(self):
+        self.assert_exchange("hold_timeout", executable=self.sketch, replies=[
+            "TILE_DETECTED 1 00000002",
+            "TILE_DETECTED 0 00000001",
+            "ERROR HOLD_TIMEOUT 1 00000002",
+            "TILE_RELEASED 0 00000001",
+            "ERROR RELEASE_BLOCKED 1 00000002",
+            "TILE_RELEASED 1 00000002",
+            "ALL_SLOTS_CLEAR",
+            "TILE_DETECTED 2 00000003",
+        ])
+
+    def test_lost_slot_ignores_tags_until_released(self):
+        for scenario in ("lost_all", "lost_single"):
+            with self.subTest(scenario=scenario):
+                replies = [
+                    "TILE_DETECTED 0 00000001",
+                    "ERROR TAG_LOST 0 00000001",
+                    "TILE_RELEASED 0 00000001",
+                ]
+                if scenario == "lost_all":
+                    replies.append("ALL_SLOTS_CLEAR")
+                replies.append("TILE_DETECTED 0 00000004")
+                self.assert_exchange(scenario, executable=self.sketch, replies=replies)
+
+    def test_blocked_single_release_leaves_other_slots_playable(self):
+        self.assert_exchange("blocked_single", executable=self.sketch, replies=[
+            "TILE_DETECTED 0 00000001",
+            "ERROR RELEASE_BLOCKED 0 00000001",
+            "TILE_DETECTED 1 00000002",
+            "TILE_RELEASED 0 00000001",
         ])
 
     def test_blocked_release_delays_all_clear_and_new_holds(self):

@@ -8,9 +8,16 @@
     "slot_index": { "type": "integer", "min": 0, "max": 2 },
     "button_index": { "type": "integer", "min": 0, "max": 4 },
     "uid": { "type": "uppercase_hex", "byte_lengths": [4, 7, 10] },
-    "error_type": {
-      "type": "string",
-      "values": ["TAG_LOST", "RELEASE_BLOCKED", "UNKNOWN_COMMAND", "INVALID_ARGUMENT", "COMMAND_TOO_LONG"]
+    "error_type": { "type": "string" },
+    "error_info": {
+      "fields_by_error_type": {
+        "TAG_LOST": ["slot_index", "uid"],
+        "RELEASE_BLOCKED": ["slot_index", "uid"],
+        "HOLD_TIMEOUT": ["slot_index", "uid"],
+        "UNKNOWN_COMMAND": ["command_line"],
+        "INVALID_ARGUMENT": ["command_line"],
+        "COMMAND_TOO_LONG": ["command_line"]
+      }
     },
     "command_line": { "type": "json_string" }
   },
@@ -21,8 +28,7 @@
     "TILE_DETECTED": ["slot_index", "uid"],
     "TILE_RELEASED": ["slot_index", "uid"],
     "ALL_SLOTS_CLEAR": [],
-    "SLOT_ERROR": ["error_type", "slot_index", "uid"],
-    "COMMAND_ERROR": ["error_type", "command_line"]
+    "ERROR": ["error_type", "error_info"]
   },
 
   "commands": {
