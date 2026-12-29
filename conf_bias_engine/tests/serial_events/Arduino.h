@@ -9,11 +9,11 @@ using __FlashStringHelper = char;
 const int HEX = 16;
 
 // The command fixture and the simulated sketch supply their own pins and clock.
-enum { A0, A1, A2, A3, A4, A5 };
+enum { A0 = 14, A1, A2, A3, A4, A5 };
 enum { LOW, HIGH, OUTPUT, INPUT_PULLUP };
 inline void pinMode(byte, byte) {}
 void digitalWrite(byte pin, byte level);
-inline int digitalRead(byte) { return HIGH; }
+int digitalRead(byte pin);
 unsigned long millis();
 
 // Each input chunk is a fragment of the ASCII stream. Only Serial writes to stdout.

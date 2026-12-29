@@ -43,7 +43,7 @@ class ExperimentContentTests(unittest.TestCase):
             name="birds_and_animals",
             examples=(eagle, owl, dove),
             correct_rule=animals,
-            options=(birds, animals, living_things, flying_things, self.things_in_nature),
+            options=(birds, animals, living_things, flying_things),
         )
 
     def test_digital_item_has_a_relative_image_path_and_no_uids(self):
@@ -68,11 +68,11 @@ class ExperimentContentTests(unittest.TestCase):
         self.assertEqual([item.name for item in self.definition.examples], ["eagle", "owl", "dove"])
         self.assertEqual(
             [rule.name for rule in self.definition.options],
-            ["birds", "animals", "living_things", "flying_things", "things_in_nature"],
+            ["birds", "animals", "living_things", "flying_things"],
         )
         self.assertIs(self.definition.correct_rule, self.definition.options[1])
 
-    def test_only_animals_is_correct_among_the_five_options(self):
+    def test_only_animals_is_correct_among_the_options(self):
         for rule in self.definition.options:
             with self.subTest(rule=rule.name):
                 self.assertEqual(self.definition.is_correct_answer(rule), rule.name == "animals")

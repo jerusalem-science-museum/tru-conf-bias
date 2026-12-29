@@ -2,13 +2,13 @@
 
 ## Where to resume
 
-**Current — Stage 5 implemented.** [Round 28](#round-28--emergency-release) confirmed that the Arduino initiates emergency release. The [Stage 5 record](IMPLEMENTATION_PLAN.md#stage-5-record) covers verification and outstanding hardware checks. The next design stage is slot indicators.
+**Current — Stage 5 implemented.** [Round 29](#round-29--four-answer-buttons-and-nano-wiring) updated the button layout and Nano pin assignments. The [wiring update](IMPLEMENTATION_PLAN.md#wiring-update-after-stage-5) records the checks. Stage 6 will implement the slot indicators.
 
 | Checkpoint | Where things stand |
 | --- | --- |
 | Agreed design | Sections 5–6 describe shared catalogs, immutable experiment definitions and one session per play. The session has four phases. The [controller](conf_bias_engine/experiment_controller.py) handles the fifth exhibit state, `RESETTING`, along with visitor timers. |
 | Implemented | [Main](conf_bias_engine/main.py) loads the content and settings before opening serial. It runs the event loop and connects the controller to the communicator and [logging display](conf_bias_engine/logging_display.py). Each new session waits for `ALL_SLOTS_CLEAR`. |
-| Verified | All 106 tests passed, including the firmware simulations. The sketch compiled for the Arduino Nano. |
+| Verified | All 109 tests passed, including the firmware simulations. The sketch compiled for the Arduino Nano. |
 | Still open | Verify the 15-minute hold limit and repeated use on the actual assembly before deployment. Section 9 tracks deferred work. |
 
 The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) is in this repository. The original HTML demo, `מה הכלל_ (גרסת ניסיון) (2).html`, sits one directory above it in the local workspace. Section 3 records which prototype behaviors were adopted or deferred.
@@ -24,7 +24,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 1. On startup, run the hardware release sequence in `RESETTING`. Once it completes, enter `READY` with three examples in separate windows on one display. A fourth region shows the instructions. Present text in Hebrew, Arabic and English together. Wait indefinitely for the first accepted tile.
 2. Accept one recognized tile in each of the three slots, in any order. Two slots count as two tests even if they report the same UID. The Arduino holds each detected tile with its electromagnet. In an eligible empty slot, an unknown UID triggers a warning and a request to release that slot. It consumes no test. Ignore all further detections in an occupied slot.
 3. For each accepted tile, Python records the tile and its result in the corresponding slot. It tells the Arduino to light that slot green for a match or red for a nonmatch. Both outcomes count as tests. Each slot contributes at most one test per session.
-4. After the third test, replace the instructions with five possible rules in the authored order. Each physical button selects the corresponding row.
+4. After the third test, replace the instructions with four possible rules in the authored order. Each physical button selects the corresponding row.
 5. Accept one answer and reveal the correct rule. Keep all tiles held and their indicators lit through the result.
 6. Restart on request, on inactivity during testing or choosing, or when the result display times out. Release the tiles, confirm clearance and start a fresh session with a random experiment. Pressing restart in `READY` refreshes the examples. The random draw can repeat the same definition.
 
@@ -32,20 +32,22 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 
 ## 3. Design decisions
 
+[Round 29](#round-29--four-answer-buttons-and-nano-wiring) reduced the answer count from five to four. The layout, content and input decisions below reflect the current hardware.
+
 ### Round 1 — Foundations
 
 **Revised in Round 3.** Q1 and Q5 originally placed a matching UID list in each experiment. Items now own the UIDs and rules own the member item IDs. The green and red indications are unchanged.
 
 | Question | Alternatives considered | Decision | Rationale and implications |
 | --- | --- | --- | --- |
-| Q1. What defines an experiment? | Generate combinations or author them in advance. | Author three examples, a hidden rule, five answer options and the list of matching RFID tag IDs for each experiment. | Authors control the relationship between the examples, choices and physical tiles. No field for an intended misleading hypothesis is required. |
+| Q1. What defines an experiment? | Generate combinations or author them in advance. | Author three examples, a hidden rule, four answer options and the list of matching RFID tag IDs for each experiment. | Authors control the relationship between the examples, choices and physical tiles. No field for an intended misleading hypothesis is required. |
 | Q2. Where do item details live? | Repeat them in each experiment or share a catalog. | Use one shared item catalog. | An item can appear in several experiments. Its representation and the relationship between items and tags need further design. |
 | Q3. Does the tray change? | Swap tiles between experiments or keep one inventory. | Use the same physical inventory across experiments. | A new experiment can begin without staff changing the tray. A tile can match one experiment and fail another. |
-| Q4. What makes an answer correct? | Accept every rule consistent with the observations or score against the hidden rule. | Exactly one of the five choices is correct. | Three tests may leave several plausible answers. The experiments still have a single scoring criterion. |
+| Q4. What makes an answer correct? | Accept every rule consistent with the observations or score against the hidden rule. | Exactly one of the four choices is correct. | Three tests may leave several plausible answers. The experiments still have a single scoring criterion. |
 | Q5. What does a tile test measure? | Evaluate competing hypotheses or check the current experiment's matching tag list. | Check membership by RFID tag ID and update the slot result and light. | Testing requires only the current experiment's membership data. Analysis of the visitor's reasoning is outside the current scope. |
-| Q6. How does the visitor advance? | Ask for a separate confirmation as in the HTML demo or advance automatically. | Show the choices after three distinct tests. Allow one answer, with no undo or retry. | The walkthrough uses five answer buttons and a separate restart button. No additional ready action is needed. |
+| Q6. How does the visitor advance? | Ask for a separate confirmation as in the HTML demo or advance automatically. | Show the choices after three distinct tests. Allow one answer, with no undo or retry. | The exhibit keeps the walkthrough’s separate restart button. No additional ready action is needed. |
 | Q7. How long are tiles held? | Let individual slots expire during play or hold all accepted tiles until restart. | Hold tiles through the result. Keep a longer emergency timeout in firmware that releases all tiles and reports the cause to the Pi. | The physical evidence stays visible. Python must handle an exceptional release even if the visitor never pressed restart. |
-| Q8. How are languages presented? | Switch languages or display them together. | Show Hebrew, Arabic and English simultaneously. | The layout must accommodate right-to-left and left-to-right text together, including all five answer rows. |
+| Q8. How are languages presented? | Switch languages or display them together. | Show Hebrew, Arabic and English simultaneously. | The layout must accommodate right-to-left and left-to-right text together, including all four answer rows. |
 | Q9. What visitor data is collected? | Include the demo's personalized feedback and statistics or defer them. | Defer personalized feedback, experiment data collection and visitor statistics. | Only the current round's working state is needed for gameplay. Completing a round does not require saving a visitor record. |
 | Q10. Who controls the experience? | Distribute experiment decisions across both devices or put them in Python. | Python controls the experiment. The Arduino handles physical I/O and hardware protection. | The Arduino needs no experiment content. Python must receive fault information and be able to request the right indication for each slot. |
 
@@ -56,7 +58,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q1–2. How are physical copies represented? | Maintain a separate tile inventory or list the UIDs on each item. | Give each item zero or more UIDs. A digital-only item has `rfid_uids: []` in YAML and an empty tuple in Python (Round 10). | A replacement tag requires one edit. Multiple physical copies can share the same image, names and memberships. |
 | Q3. Who defines membership? | Write matching UIDs into each experiment or associate items with a shared rule. | A rule lists the IDs of the items it accepts. Only the correct rule is evaluated. Confirmed in Round 3. | The same rule can be reused across experiments. Changing a shared rule changes every experiment that uses it as the answer. |
 | Q4. How is content authored? | Embed definitions in Python or read YAML files. | Use YAML. Round 3 settles the layout. | The project already reads YAML for application configuration. Content can change independently of the Python code. |
-| Q5. How are answers ordered? | Shuffle choices or preserve author order. | Keep the five options in the order supplied by the author. | Rendering and button handling must use the same ordered choices. |
+| Q5. How are answers ordered? | Shuffle choices or preserve author order. | Keep the four options in the order supplied by the author. | Rendering and button handling must use the same ordered choices. |
 | Q6. What happens to unknown tags? | Treat every unfamiliar UID as a negative result or reject it. | Log a warning, request release of that slot and leave the test count unchanged. | An unknown UID says nothing about whether the item fits. A recognized nonmember still counts and lights red. |
 | Q7. What survives restart? | Reset individual fields or replace the session. | Load immutable experiment definitions once. Create a new session for each play. | Even if the same experiment is picked twice, previous placements and the previous answer cannot carry over. |
 | Q8. What belongs in the session? | Let the session drive devices or keep it independent of I/O. | Keep the session independent of the Arduino and display. The simplest way to coordinate them is still open. | Tests can run a round without hardware. Coordination should fit the existing program without unnecessary layers. |
@@ -108,8 +110,8 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q1. How are the openings arranged? | Follow the walkthrough or change the arrangement. | One screen behind three portrait example windows in a horizontal row and a wider window below. | The lower window shows instructions, choices and the result in turn. Final dimensions depend on the cabinet. |
 | Q2. How are windows positioned? | Pixels, percentages or millimeters. | Use absolute pixels from the top-left of the screen in its installed orientation. | Each window must align with a fixed opening. |
 | Q3. Where does the layout live? | Put dimensions in Python or in application settings. | Give each of the four windows an adjustable rectangle under `display` in `config.yaml`. | Installation adjustments apply to every experiment. Round 7 defines the fields. |
-| Q4. How are answer rows positioned? | Divide the space evenly or set each center separately. | Configure five independent vertical centers in pixels from the top of the lower window. | Each row can be aligned to its button after fabrication. Moving the window moves all five rows together. |
-| Q5. How are positions numbered? | Fixed physical order or order based on reading direction. | Examples run left to right from 0 to 2. Answer rows and buttons run top to bottom from 0 to 4 in all languages. | Round 7 defines how to represent the order and verify it at installation. |
+| Q4. How are answer rows positioned? | Divide the space evenly or set each center separately. | Configure four independent vertical centers in pixels from the top of the lower window. | Each row can be aligned to its button after fabrication. Moving the window moves all four rows together. |
+| Q5. How are positions numbered? | Fixed physical order or order based on reading direction. | Examples run left to right from 0 to 2. Answer rows and buttons run top to bottom from 0 to 3 in all languages. | Round 7 defines how to represent the order and verify it at installation. |
 | Q6. Do we need a calibration mode? | Add a dedicated alignment screen now or revisit it later. | **Deferred.** | Installation checks can be designed separately. |
 | Q7. Do windows need extra margin settings? | Configure an inset for each window or adjust the visible area directly. | Omit extra margin settings for now. | Adjust the cutouts or the configured rectangles if the panel obscures content. |
 | Q8. Should examples include names? | Show illustrations alone or incorporate names. | Include names in each item's visual design. | Round 7 places the lettering in the artwork. |
@@ -123,7 +125,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q3. How does Python read the layout? | Pass raw YAML dictionaries around or follow the existing configuration pattern. | Use `ScreenArea` and `DisplayConfig` data classes and a `get_display_config()` loader. | The data classes are independent of the graphics library. |
 | Q4. How does a position identify its content? | Maintain a mapping table or use list indices directly. | Use the same index for each example and its window. Use the same index for each option, row center and button. | Moving a row leaves its rule assignment unchanged. |
 | Q5. When do we check the wiring? | At every startup or during installation. | Use the existing debug log at setup and after hardware changes. Correct any wiring errors, then align the rows visually. | Section 8 describes the procedure. No automatic startup check is needed. |
-| Q6. How do we verify the software mapping? | Rely on the installation check alone or add automated tests. | Plan development tests for all three example positions and all five answer indices. | These tests can check placement and selection without the cabinet. |
+| Q6. How do we verify the software mapping? | Rely on the installation check alone or add automated tests. | Plan development tests for all three example positions and all four answer indices. | These tests can check placement and selection without the cabinet. |
 | Q7. Where are item names drawn? | Draw labels in Python or include them in the image. | Prepare each item's artwork with its Hebrew, Arabic and English names. | The display shows the complete image. Round 8 removes the duplicate catalog field. |
 | Q8. How should artwork fit? | Adapt each image during play or prepare files to fit. | Create artwork at the intended aspect ratio and resolution. Adjust the files once if needed. | The current physical tiles are 70 × 130 mm (7:13). The actual screen areas determine the pixel dimensions for display. |
 
@@ -147,7 +149,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Question | Alternatives considered | Decision | Rationale and implications |
 | --- | --- | --- | --- |
 | Q1. Where do the four classes live? | Group them in `domain.py` or `experiment_content.py`, or split them across modules. | Keep all four in [experiment_content.py](conf_bias_engine/experiment_content.py) with a matching test module. | The name identifies the authored content shared across plays. |
-| Q2. What does a loaded definition hold? | IDs or resolved objects. | Store the three `Item` objects and five `Rule` objects. The correct rule is the same object as its entry in the options. | Stage 2 resolves the IDs from YAML once. |
+| Q2. What does a loaded definition hold? | IDs or resolved objects. | Store the three `Item` objects and four `Rule` objects. The correct rule is the same object as its entry in the options. | Stage 2 resolves the IDs from YAML once. |
 | Q3–4. How is shared content kept immutable? | Freeze only the definition or also freeze its contents. | Use frozen data classes for all four types. Use tuples for UIDs, examples and options. | Ordered data stays in the authored order across sessions. |
 | Q5. How does a rule retain membership? | A list or an immutable set of item IDs. | Use `frozenset[str]`. | Membership ignores order and duplicates. This revises Round 3's in-memory representation. |
 | Q6. How is artwork identified? | A string or a path object. | Use a `Path` relative to `content/`. | Constructing an item requires no image or file access. |
@@ -188,7 +190,7 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Q3 and Q9. Who can change a slot? | Expose a mutable list or let the session manage its own records. | A mutable `ExperimentSession` keeps three private positions. An empty position holds `None`. An occupied position holds a frozen `TileTest(item, uid, fits)`. | The position supplies the slot index. Round 16 removed the originally planned read-only tuple property. |
 | Q4. Who resolves the UID? | The controller or the session. | The controller looks up the UID and passes the recognized item and exact UID to the session. | The controller handles unknown tags and requests their release. |
 | Q6. What if two slots report the same UID? | Count tests by unique UID or by occupied slot. | Accept each previously empty slot, even for the same UID. | A further detection in an occupied slot cannot replace its record. The catalog still forbids assigning one UID to different items. |
-| Q7. What happens to invalid indices? | Raise an exception or ignore the input. | The session ignores indices outside slots 0–2 and answer buttons 0–4. Round 22 deferred additional validation in the communicator. | Negative indices must never select the last slot or option. |
+| Q7. What happens to invalid indices? | Raise an exception or ignore the input. | The session ignores indices outside slots 0–2 and answer buttons 0–3. Round 22 deferred additional validation in the communicator. | Negative indices must never select the last slot or option. |
 | Q8. What must the session remember after an answer? | Retain the selected rule or only enough state to prevent a second answer. | Resolved in Round 14. | The existing `ExperimentDefinition.is_correct_answer(rule)` already scores a supplied rule and returns a boolean. |
 
 ### Round 14 — Session phases and scoring
@@ -328,6 +330,14 @@ The [walkthrough](Whats-the-rule-exhibit-walkthrough-v2.pptx) illustrates the vi
 | Who initiates emergency release? | The Arduino calls the same `releaseAllTiles()` function used by `RELEASE_ALL` and then reports `ERROR HOLD_TIMEOUT <slot_index> <uid>`. A failed Pi or serial connection must not prevent the magnets from switching off. |
 | What does the Pi do? | The communicator logs the cause and calls the controller's `_on_hold_timeout()`. It calls `_begin_reset(release_already_started=True)` so Python resets the exhibit without sending another command. Both reset paths wait for `ALL_SLOTS_CLEAR`. |
 
+### Round 29 — Four answer buttons and Nano wiring
+
+| Question | Decision and implications |
+| --- | --- |
+| Which rules can visitors select? | Each experiment has four options in button order. The Animals experiment keeps Birds, Animals, Living things and Things that fly. `things_in_nature` remains in the shared catalog for other experiments. |
+| Which pins changed? | A0–A3 select answers 0–3. A4 is unused and A5 still restarts the game. All three RFID readers share D3 for reset. D4 is reserved for the addressable LED data line. |
+| What remains for Stage 6? | Choose the LED model and how the LEDs map to the three slots. Implement the indicator commands and light control. |
+
 ## 4. Software architecture
 
 | Component | Agreed responsibility |
@@ -357,7 +367,7 @@ display:
     - {x: 350, y: 200, width: 210, height: 390}
     - {x: 600, y: 200, width: 210, height: 390}
   main_window: {x: 100, y: 600, width: 710, height: 500}
-  answer_row_centers: [100, 180, 260, 340, 420]
+  answer_row_centers: [100, 180, 260, 340]
 ```
 
 Following the pattern in [config.py](conf_bias_engine/utils/config.py), `get_display_config()` will return a `DisplayConfig` data class. Each `ScreenArea` has four integer fields. Its top-left corner is (`x`, `y`) measured from the screen's top-left corner, with `width` and `height` in pixels.
@@ -366,7 +376,7 @@ Following the pattern in [config.py](conf_bias_engine/utils/config.py), `get_dis
 | --- | --- | --- |
 | `example_windows` | `list[ScreenArea]` | Three areas from left to right. Draw `examples[i]` in `example_windows[i]`. |
 | `main_window` | `ScreenArea` | The lower area shared by instructions, choices and results. |
-| `answer_row_centers` | `list[int]` | Five offsets measured down from the top of `main_window`. Center `options[i]` at screen coordinate `main_window.y + answer_row_centers[i]`. |
+| `answer_row_centers` | `list[int]` | Four offsets measured down from the top of `main_window`. Center `options[i]` at screen coordinate `main_window.y + answer_row_centers[i]`. |
 
 In the Animals example, the second row displays Animals at screen y = 600 + 180 = 780. In `CHOOSING`, `BUTTON_PRESSED 1` selects `options[1]` regardless of that coordinate. Only the display needs the layout settings.
 
@@ -435,7 +445,7 @@ classDiagram
     Rule --> "1" LocalizedText : text
     Rule "*" ..> "*" Item : member names
     ExperimentDefinition --> "3" Item : examples
-    ExperimentDefinition --> "5" Rule : options
+    ExperimentDefinition --> "4" Rule : options
     ExperimentDefinition --> "1" Rule : correct rule
     ExperimentSession --> "1" ExperimentDefinition
     ExperimentSession --> "0..3" TileTest : occupied slots
@@ -443,14 +453,14 @@ classDiagram
     TileTest --> "1" Item
 ```
 
-The solid arrows show object references. The correct rule is the same object as one of the five options. The dashed arrow represents membership by item name. An item can belong to several rules. The five content classes are frozen. The session holds the changing state of one play and belongs to Stage 3.
+The solid arrows show object references. The correct rule is the same object as one of the four options. The dashed arrow represents membership by item name. An item can belong to several rules. The five content classes are frozen. The session holds the changing state of one play and belongs to Stage 3.
 
 | Term | Meaning |
 | --- | --- |
 | `LocalizedText` | Hebrew (`he`), Arabic (`ar`) and English (`en`) strings for a rule's `text`. |
 | `Item` | A stable name, a relative artwork path and a tuple of RFID UID strings. Each physical copy has its own UID. A digital-only item has an empty tuple. |
 | `Rule` | A stable name, translated text and a frozen set of member item names. Membership can include digital examples and physical items. |
-| `ExperimentDefinition` | A named experiment with three examples, five ordered choices and one designated correct rule. |
+| `ExperimentDefinition` | A named experiment with three examples, four ordered choices and one designated correct rule. |
 | `ExperimentContent` | All loaded definitions, items and rules. Both UID and name lookups return references to the same catalog items. |
 | `ExperimentSession` | One play of a definition. It manages three private slots and computes its phase from the accepted test count and selected rule. |
 | `SessionPhase` | The four phases of a play, `READY`, `TESTING`, `CHOOSING` and `RESULT`. |
@@ -590,7 +600,7 @@ things_in_nature:
 
 ### Experiment definition — `content/experiments/birds_and_animals.yaml`
 
-Each file defines one experiment. Its `name` identifies the definition. The three `examples` list item names from left to right. The five `options` list rule names from the top button to the bottom button. The `correct_rule` name appears exactly once in `options`.
+Each file defines one experiment. Its `name` identifies the definition. The three `examples` list item names from left to right. The four `options` list rule names from the top button to the bottom button. The `correct_rule` name appears exactly once in `options`.
 
 ```yaml
 name: birds_and_animals
@@ -608,7 +618,6 @@ options: [
   animals,
   living_things,
   flying_things,
-  things_in_nature,
 ]
 ```
 
@@ -656,7 +665,7 @@ The session returns `RESULT` once it has a selected rule. Until then, zero occup
 | --- | --- | --- | --- |
 | `READY` | 0 | Show examples and instructions. Accept the first valid tile or a restart. | None. Wait indefinitely. |
 | `TESTING` | 1 or 2 | Keep the examples and instructions visible. Accept a tile in an unused slot or a restart. | Start `inactivity_timeout_seconds` on the first accepted tile. Renew it on the second. |
-| `CHOOSING` | 3 | Show five choices. Accept the first answer button press or a restart. | Renew `inactivity_timeout_seconds` on the third accepted tile so the visitor has time to choose. |
+| `CHOOSING` | 3 | Show four choices. Accept the first answer button press or a restart. | Renew `inactivity_timeout_seconds` on the third accepted tile so the visitor has time to choose. |
 | `RESULT` | 3 | Reveal the answer. Keep the tiles and lights in place. Accept a restart. | Cancel inactivity timing. Start `end_of_experiment_timeout_seconds` when the result appears. |
 | `RESETTING` | No session at startup, otherwise 0–3 tests | Stop accepting tests, answers and further restart requests. Process hardware events and wait for `ALL_SLOTS_CLEAR`. | Neither visitor timer runs. |
 
@@ -690,7 +699,9 @@ For example, accepting a tile in slot 2, reading it again and accepting another 
 
 ### What exists today
 
-- The [firmware](arduino_controller/arduino_controller.h) uses slots 0–2, answer buttons 0–4 and a separate restart button. Pressing restart emits `RESET`. Python can send `RELEASE_ALL` or `RELEASE_TILE` for a single slot.
+- The [firmware](arduino_controller/arduino_controller.h) reports `BUTTON_PRESSED` with indices 0–3 for A0–A3. A4 is unused. Pressing the separate restart button on A5 emits `RESET`.
+- The three readers share D3 for RFID reset. D4 is reserved for addressable LED data. The [indicator methods](conf_bias_engine/arduino.py) send no commands until Stage 6.
+- Slots are numbered 0–2. Python can send `RELEASE_ALL` or `RELEASE_TILE` for a single slot.
 - The [serial sender](arduino_controller/serial_handler.cpp) represents a UID as uppercase hexadecimal text, preserving leading zeros. The [protocol file](serial_protocol.json) specifies 4, 7 or 10 bytes per UID.
 - The communicator exposes callbacks for `RESET`, `TILE_DETECTED`, `BUTTON_PRESSED`, `TILE_RELEASED`, `ALL_SLOTS_CLEAR` and `ERROR HOLD_TIMEOUT`. Each call to `process_next_event()` dispatches at most one event in arrival order on the calling thread.
 - **Full release.** Python's `release_all_tiles()` sends `RELEASE_ALL` and returns immediately after writing the command. The communicator logs individual `(slot_index, uid)` reports even without a registered release callback. The controller uses `set_on_all_slots_clear_callback(callback)` for the final zero-argument notification. The Arduino sends that notification once per completed full release, even for an empty board. A standalone `RELEASE_TILE` does not trigger it.
@@ -742,18 +753,18 @@ The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise 
 | Report an unknown UID for a slot that already holds an accepted tile. | The controller issues no `RELEASE_TILE`, leaves the indicator unchanged and preserves the inactivity deadline. |
 | Place both elephant copies in separate slots. | Both count. The slots refer to the same item and keep different UIDs. |
 | Simulate the same elephant UID in slots 0 and 1, then report a different UID in slot 0. | Both initial detections count. Slot 0 retains its original record and the test count stays at two. |
-| Pass slot indices −1 and 3 or button indices −1 and 5 when valid input would be accepted. | The session ignores the invalid indices and leaves the round unchanged. |
+| Pass slot indices −1 and 3 or button indices −1 and 4 when valid input would be accepted. | The session ignores the invalid indices and leaves the round unchanged. |
 | Load a display-only rule with `members: []`, then try a blank value, `null` and an omitted key. | The empty list produces `frozenset()`. The rule accepts no items and can appear in the ordered choices. Each invalid case produces one logged error and raises `ContentLoadError`. |
 | Test three birds, then choose Birds in the Animals experiment. | Only Animals scores as correct, even when every tested tile matched. |
 | Automated test. Supply three distinct examples and check all three draw positions. | Window 0 shows the first example, window 1 the second and window 2 the third. Reordering the examples changes the artwork accordingly. |
-| Automated test. Use uneven row spacing and a nonzero main window origin. Exercise indices 0–4 in separate sessions, varying the position of the correct rule. | Each row appears at its configured center. Each button selects the rule displayed beside it and scores correctly. |
+| Automated test. Use uneven row spacing and a nonzero main window origin. Exercise indices 0–3 in separate sessions, varying the position of the correct rule. | Each row appears at its configured center. Each button selects the rule displayed beside it and scores correctly. |
 | Press another answer button after scoring. | The first result stays unchanged. |
 | Restart with only one experiment available. | The old tiles are released. The same definition starts a new session without any previous tests or answer. |
 | Reach the emergency hold limit without a command from the Pi. | All magnets switch off before the Arduino reports `HOLD_TIMEOUT`. A connected Pi logs the cause, clears indicators and waits for `ALL_SLOTS_CLEAR` without sending another release. |
 | Lose a held tag and present it again or try a replacement. | The slot stays off, the accepted test remains and the other slots can still be used. Either release command starts the quiet period. |
 | Delay the all-clear past the configured five seconds. | Python logs one error and continues waiting. A late confirmation starts a fresh play. |
 | Disconnect during a callback with events waiting in the queue. | Python skips queued events, reports the read failure once and exits with status 1. |
-| Inspect the installed display with the Animals example. | Eagle, owl and dove appear from left to right. Each illustration and its names fit the opening. The five trilingual rows line up with buttons 0–4 from top to bottom. |
+| Inspect the installed display with the Animals example. | Eagle, owl and dove appear from left to right. Each illustration and its names fit the opening. The four trilingual rows line up with buttons 0–3 from top to bottom. |
 | Adjust one row's vertical center after fabrication. | Only that row moves. Its rule and button assignment stay the same. |
 
 ### Installation check for button order and alignment
@@ -761,7 +772,7 @@ The [session tests](conf_bias_engine/tests/test_experiment_session.py) exercise 
 Perform this check at setup and after hardware changes. It is separate from the automated tests.
 
 1. With Python connected to the Arduino and `DEBUG` logging enabled, press and release each answer button individually from top to bottom.
-2. Check the [communicator](conf_bias_engine/arduino.py) log for `Arduino selection button N pressed` with indices 0, 1, 2, 3 and 4 in order. The firmware assigns A0 through A4 in that order. A5 is the separate restart button.
+2. Check the [communicator](conf_bias_engine/arduino.py) log for `Arduino selection button N pressed` with indices 0, 1, 2 and 3 in order on A0 through A3. Press the restart button on A5 and check for `Arduino reset button pressed`.
 3. Correct any wiring mismatch and repeat the check. Once the order is correct, run a known experiment through to `CHOOSING`.
 4. Check each row against its physical button. Adjust `answer_row_centers` as needed and recheck the alignment.
 
@@ -786,7 +797,7 @@ Revisit a dedicated display calibration mode in a later phase.
 
 Test the first demo before deciding whether ordinary resets need a progress message. In a later phase, a blocked release should prompt the visitor to clear the affected slot. Continue automatically when it clears.
 
-Consider a visible warning shortly before inactivity resets the exhibit. One idea is to let any of the five answer buttons extend the session. During `CHOOSING`, those same buttons select a rule, so the warning would need an explicit input policy. The current design gives answer buttons no extension behavior.
+Consider a visible warning shortly before inactivity resets the exhibit. One idea is to let any of the four answer buttons extend the session. During `CHOOSING`, those same buttons select a rule, so the warning would need an explicit input policy. The current design gives answer buttons no extension behavior.
 
 Consider a standalone script for checking new definitions separately from the exhibit application. After more experiments exist, consider avoiding immediate repetition when selecting the next one.
 

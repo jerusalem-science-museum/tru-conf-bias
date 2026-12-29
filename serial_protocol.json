@@ -6,7 +6,7 @@
 
   "fields": {
     "slot_index": { "type": "integer", "min": 0, "max": 2 },
-    "button_index": { "type": "integer", "min": 0, "max": 4 },
+    "button_index": { "type": "integer", "min": 0, "max": 3 },
     "uid": { "type": "uppercase_hex", "byte_lengths": [4, 7, 10] },
     "error_type": { "type": "string" },
     "error_info": {

@@ -27,14 +27,11 @@ class ExperimentSessionTests(unittest.TestCase):
         flying = Rule(
             "flying", LocalizedText("דברים שעפים", "أشياء تطير", "Flying things"), birds.members
         )
-        nature = Rule(
-            "nature", LocalizedText("דברים בטבע", "أشياء في الطبيعة", "Things in nature"), frozenset()
-        )
         self.definition = ExperimentDefinition(
             name="birds_and_animals",
             examples=examples,
             correct_rule=animals,
-            options=(birds, animals, living, flying, nature),
+            options=(birds, animals, living, flying),
         )
         self.session = ExperimentSession(self.definition)
 
@@ -128,10 +125,18 @@ class ExperimentSessionTests(unittest.TestCase):
 
     def test_invalid_buttons_leave_the_choice_open(self):
         self.fill_slots(self.session)
-        for button in (-1, 5):
+        for button in (-1, 4):
             self.assertIsNone(self.session.select_answer(button))
             self.assertIs(self.session.phase, SessionPhase.CHOOSING)
         self.assertIs(self.session.select_answer(1), self.definition.correct_rule)
+
+    def test_extra_option_does_not_enable_a_fifth_button(self):
+        options = self.definition.options
+        extra = replace(options[0], name="extra")
+        session = ExperimentSession(replace(self.definition, options=(*options, extra)))
+        self.fill_slots(session)
+        self.assertIsNone(session.select_answer(4))
+        self.assertIs(session.select_answer(3), options[3])
 
     def test_each_button_selects_its_authored_rule_and_ends_play(self):
         options = self.definition.options
@@ -145,7 +150,7 @@ class ExperimentSessionTests(unittest.TestCase):
                     self.assertIs(selected, rule)
                     self.assertIs(definition.is_correct_answer(selected), rule is definition.correct_rule)
                     self.assertIs(session.phase, SessionPhase.RESULT)
-                    self.assertIsNone(session.select_answer((button + 1) % 5))
+                    self.assertIsNone(session.select_answer((button + 1) % len(order)))
                     self.assertIs(session.phase, SessionPhase.RESULT)
 
     def test_late_detections_leave_choices_and_result_unchanged(self):

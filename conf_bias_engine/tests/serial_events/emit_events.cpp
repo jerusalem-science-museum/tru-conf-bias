@@ -7,6 +7,7 @@
 
 TestSerial Serial;
 void digitalWrite(byte, byte) {}
+int digitalRead(byte) { return HIGH; }
 unsigned long millis() { return 0; }
 
 // Record releases separately from the serial bytes. No RFID hardware is needed.

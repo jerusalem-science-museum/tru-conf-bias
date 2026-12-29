@@ -1,6 +1,6 @@
 # What's the Rule? Implementation plan
 
-**Current position — [Stage 5 implemented](#stage-5-record).** The software tests and Arduino Nano build passed. The owner will handle the commit. The next design stage covers slot indicators.
+**Current position — [Stage 5 implemented](#stage-5-record).** The [wiring update](#wiring-update-after-stage-5) aligns the firmware and Python with four answer buttons. The owner will handle the commit. The next design stage covers slot indicators.
 
 [DESIGN.md](DESIGN.md) describes how the exhibit should behave. This plan records how each stage will be built, what the owner has approved and what has been verified.
 
@@ -13,8 +13,8 @@
 | 3. Experiment session | Implement a single play, its slot records, accepted tests, state transitions, answer selection and scoring. | Exercise correct and incorrect rounds, repeated detections and two physical copies in automated tests without hardware, a display or real-time waits. | Complete, `34ff087` |
 | 4. Controller and lifecycle | Implement the main event loop, startup, random selection, timers, device events, display requests, restart and reset. | Run consecutive simulated rounds with controlled time. Check idle and busy input, expiry and shutdown. A new session must wait for `ALL_SLOTS_CLEAR`. | Complete, `905e340` |
 | 5. Arduino communication and hardware protection | Handle serial errors, lost tags, emergency release, missing confirmations and communication failures. | Exercise normal and failing exchanges in Python and the firmware simulation. Verify the timeout cause, full release and final confirmation. | Implemented and tested in simulation |
-| 6. Slot indicators | Agree on wiring, light commands, firmware behavior and Python integration. | Verify each slot independently shows a match or nonmatch and that reset clears all indicators. | Planned |
-| 7. Display system | Choose the graphics library, implement display configuration, render artwork and trilingual content, and verify the mapping. | Preview every state using simulated data. Check all three example windows and all five button positions without an Arduino. | Planned |
+| 6. Slot indicators | Choose the LED model and slot mapping. Implement light commands, firmware control on D4 and Python integration. | Verify each slot independently shows a match or nonmatch and that reset clears all indicators. | Planned |
+| 7. Display system | Choose the graphics library, implement display configuration, render artwork and trilingual content, and verify the mapping. | Preview every state using simulated data. Check all three example windows and all four button positions without an Arduino. | Planned |
 | 8. Application integration | Connect the completed graphics, indicators and device recovery to the running application. | Simulate a visitor interaction from startup through reset into the next round. Check that input, timers and rendering remain responsive with both idle and busy serial input. | Planned |
 | 9. Deployment and exhibit commissioning | Set up the Pi, install and verify the firmware, check wiring and RFID mapping, align the display and tune timings. | Run complete visitor rounds on the installed exhibit and record results from the [installation checks](DESIGN.md#installation-check-for-button-order-and-alignment). | Planned |
 
@@ -31,7 +31,7 @@ Stages 1–4 build on one another. After Stage 4, the hardware work in Stages 5�
 
 ## Stage 1 design
 
-This section records the API committed in `cca3ed3`. See the [Stage 2 specification](#stage-2-design) for the agreed field renames and the additional content class.
+This section records the API committed in `cca3ed3` for the original five-button layout. The [wiring update](#wiring-update-after-stage-5) reduced the number of options to four. See the [Stage 2 specification](#stage-2-design) for the agreed field renames and the additional content class.
 
 **Goal.** Represent the [Animals experiment](DESIGN.md#5-domain-model-and-content-files) entirely in memory. Build the example directly in tests so the model can be exercised before a loader exists.
 
@@ -239,9 +239,11 @@ The session computes `phase` on access. The controller receives the accepted obj
 | `test_tile(slot_index, uid, item)` | The controller resolves the UID first. In `READY` or `TESTING`, an empty slot accepts a tile. Compute `fits` with `definition.correct_rule.accepts(item)`, store the new `TileTest` and return that same object. Return `None` for ignored detections. |
 | `select_answer(button_index)` | In `CHOOSING`, store and return the rule at the given button index. Return `None` for an ignored press. An incorrect choice also advances the session to `RESULT`. |
 | Repeated detections | Accept a known UID in any eligible empty slot, including a UID already in another slot. Ignore further detections in an occupied slot, even if the UID changes. |
-| Index bounds | Ignore slot indices outside 0–2 and answer button indices outside 0–4 before indexing. Leave the session unchanged. |
+| Index bounds | Ignore slot indices outside 0–2 and answer button indices outside 0–3 before indexing. Leave the session unchanged. |
 
 ### Stage 3 record
+
+These results describe the original five-button layout. See the [wiring update](#wiring-update-after-stage-5) for the four-button checks.
 
 | Checkpoint | Status |
 | --- | --- |
@@ -450,10 +452,21 @@ The first accepted tile can remain held for nearly 420 seconds across three inac
 | Nano build | `arduino-cli compile --fqbn arduino:avr:nano arduino_controller` succeeded with the AVR core and MFRC522 library. The sketch uses 8,344 bytes of flash and 438 bytes of global RAM. |
 | Hardware pending | No firmware upload or physical tests. Verify the magnet rating, duty cycle, release behavior and serial disconnect handling on the installed system before deployment. |
 
+## Wiring update after Stage 5
+
+[Round 29](DESIGN.md#round-29--four-answer-buttons-and-nano-wiring) sets the current pin assignments. The [firmware](arduino_controller/arduino_controller.h), [serial protocol](serial_protocol.json) and [session](conf_bias_engine/experiment_session.py) use answer indices 0–3. The [Animals experiment](content/experiments/birds_and_animals.yaml) offers four choices. The shared catalog still contains all five rules.
+
+| Check | Result |
+| --- | --- |
+| Regression suite | All 109 tests passed with `python -B -m unittest discover -s conf_bias_engine/tests`. The simulated sketch checked the shared RFID reset on D3. Pressing A0 through A5 in sequence produced four answer events and one reset. A4 produced no event. |
+| Starter content | Checked all 24 combinations of slot order and answer button using the project YAML and a simulated serial port. Each round ignored index 4, accepted the first valid choice, scored only Animals as correct and restarted successfully. |
+| Nano build | `arduino-cli compile --fqbn arduino:avr:nano arduino_controller` succeeded with 8,342 bytes of flash and 430 bytes of global RAM. No upload or physical testing. |
+| Pending | Verify the installed wiring. D4 is reserved for the addressable LED data line. LED control remains in Stage 6. |
+
 ## Dependencies to revisit
 
 - **Deferred in Round 22.** Revisit general incoming event validation, including warnings and rejection of out-of-range serial indices, after Stage 5.
 - **Deferred in Round 23.** Reconsider a heartbeat later. Discuss startup and recovery restrictions only if a heartbeat is adopted.
-- **Stage 6.** The [schematic](electronics_design/easyEDA_files/conf-bias.json) assigns D4 to LED1. The [firmware](arduino_controller/arduino_controller.h) uses D4 for RFID reset. Confirm the installed wiring and resolve the discrepancy before driving the indicators.
+- **Stage 6.** Confirm the LED model, pixel count and physical order for the three slots. Define the serial commands for setting and clearing the indicators.
 - **Stage 7.** Use the [agreed display geometry](DESIGN.md#4-software-architecture). The detailed main window questions from Round 8 remain deferred.
 - **Stage 8.** Connect graphics and the completed hardware interfaces to the Stage 4 loop. Verify responsiveness under idle and sustained serial traffic and preserve the behavior covered by the [communicator tests](conf_bias_engine/tests/test_arduino.py). Reuse the [verification scenarios](DESIGN.md#8-verification-plan) across stages.

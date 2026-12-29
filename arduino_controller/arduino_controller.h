@@ -14,9 +14,9 @@
  *                        RST-|       |-RST
  *                        GND-|       |-+5V
  *                         D2-|       |-A7
- *                         D3-|       |-A6
- *                         D4-|       |-A5     RST_BTN
- *             EM_3        D5-|       |-A4     BTN_4
+ *             RFID_RST    D3-|       |-A6
+ *             LEDs        D4-|       |-A5     RST_BTN
+ *             EM_3        D5-|       |-A4
  *             EM_2        D6-|       |-A3     BTN_3
  *             EM_1        D7-|       |-A2     BTN_2
  *             RFID_3      D8-|       |-A1     BTN_1
@@ -31,10 +31,11 @@ const byte NUM_SLOTS = 3;
 // Entries at the same index form a pair:
 const byte MFRC_CS_PINS[NUM_SLOTS] = {10, 9, 8};
 const byte EM_PINS[NUM_SLOTS] = {7, 6, 5};
-const byte MFRC_RESET_PIN = 4;
-const byte NUM_SELECT_BTNS = 5;
-const byte SELECT_BTN_PINS[NUM_SELECT_BTNS] = {A0, A1, A2, A3, A4}; // BTN0 through BTN4, in order.
-const byte RST_BTN_PIN = A5;                                        // Reset button, active-low.
+const byte MFRC_RESET_PIN = 3;
+const byte LED_DATA_PIN = 4; // Reserved for the addressable slot indicators.
+const byte NUM_SELECT_BTNS = 4;
+const byte SELECT_BTN_PINS[NUM_SELECT_BTNS] = {A0, A1, A2, A3}; // BTN0 through BTN3, in order.
+const byte RST_BTN_PIN = A5;                                    // Reset button, active-low.
 const byte BTN_PRESSED_LEVEL = LOW;
 const unsigned long BTN_DEBOUNCE_MS = 25;
 

@@ -5,7 +5,7 @@ from enum import Enum, auto
 
 from conf_bias_engine.experiment_content import ExperimentDefinition, Item, Rule
 
-_ANSWER_BUTTON_COUNT = 5
+_ANSWER_BUTTON_COUNT = 4
 
 
 class SessionPhase(Enum):

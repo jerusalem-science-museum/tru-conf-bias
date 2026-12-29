@@ -67,7 +67,16 @@ class SerialEventsTests(unittest.TestCase):
             "TILE_DETECTED 0 00010F10A0FEFF",
             "TILE_DETECTED 2 00010203040506070809",
             "BUTTON_PRESSED 0",
-            "BUTTON_PRESSED 4",
+            "BUTTON_PRESSED 3",
+        ])
+
+    def test_a0_to_a3_select_a4_is_unused_and_a5_resets(self):
+        self.assert_exchange("buttons", executable=self.sketch, replies=[
+            "BUTTON_PRESSED 0",
+            "BUTTON_PRESSED 1",
+            "BUTTON_PRESSED 2",
+            "BUTTON_PRESSED 3",
+            "RESET",
         ])
 
     def test_release_tile_targets_each_slot(self):

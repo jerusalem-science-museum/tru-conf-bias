@@ -121,8 +121,8 @@ class ArduinoReaderTests(unittest.TestCase):
                 yield b"SSED 2\r\n"
                 yield b"\n"
                 yield b"BUTTON_PRE\xffSSED 1\r\n"
-                yield b"BUTTON_PRESSED 4\n"
-                yield b"BUTTON_PRESSED 3"
+                yield b"BUTTON_PRESSED 3\n"
+                yield b"BUTTON_PRESSED 1"
             raise serial.SerialException("simulated disconnect")
 
         def on_button_pressed(index):

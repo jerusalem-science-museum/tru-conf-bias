@@ -41,7 +41,7 @@ EXPERIMENT = """\
 name: birds_and_animals
 examples: [eagle, owl, dove]
 correct_rule: animals
-options: [birds, animals, living, flying, nature]
+options: [birds, animals, living, flying]
 """
 
 
@@ -90,6 +90,15 @@ class ContentLoaderTests(unittest.TestCase):
         self.assertTrue(animals.accepts(elephant))
         self.assertFalse(animals.accepts(content.items_by_name["tree"]))
 
+    def test_four_options_preserve_button_order_from_a_larger_catalog(self):
+        content = load_content(self.root)
+        definition = content.experiments[0]
+        self.assertIn("nature", content.rules_by_name)
+        self.assertEqual(
+            [rule.name for rule in definition.options], ["birds", "animals", "living", "flying"]
+        )
+        self.assertIs(definition.correct_rule, definition.options[1])
+
     def test_empty_member_lists_become_frozen_empty_sets(self):
         content = load_content(self.root)
         for name in ("nature", "flying"):
@@ -108,7 +117,7 @@ class ContentLoaderTests(unittest.TestCase):
         # Create a second experiment whose filename sorts before the first one.
         (self.experiments / "another.yaml").write_text(
             "name: other\nexamples: [dove, owl, eagle]\ncorrect_rule: birds\n"
-            "options: [living, nature, birds, animals, flying]\n",
+            "options: [living, nature, birds, animals]\n",
             encoding="utf-8",
         )
         (self.experiments / "notes.txt").write_text("ignored", encoding="utf-8")
@@ -122,7 +131,7 @@ class ContentLoaderTests(unittest.TestCase):
         self.assertEqual((other.name, original.name), ("other", "birds_and_animals"))
         self.assertEqual(tuple(item.name for item in other.examples), ("dove", "owl", "eagle"))
         self.assertEqual(
-            tuple(rule.name for rule in other.options), ("living", "nature", "birds", "animals", "flying")
+            tuple(rule.name for rule in other.options), ("living", "nature", "birds", "animals")
         )
         self.assertIs(other.examples[2], original.examples[0])
         self.assertIs(original.examples[0], content.items_by_name["eagle"])

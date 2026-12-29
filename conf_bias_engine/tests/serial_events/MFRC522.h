@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <assert.h>
 
 struct MFRC522
 {
@@ -16,7 +17,11 @@ struct MFRC522
   byte chipSelectPin;
   Uid uid;
 
-  void PCD_Init(byte pin, byte) { chipSelectPin = pin; }
+  void PCD_Init(byte pin, byte resetPin)
+  {
+    assert(resetPin == 3); // All three readers share D3. D4 is reserved for LEDs.
+    chipSelectPin = pin;
+  }
   StatusCode PICC_WakeupA(byte *, byte *)
   {
     return tags[chipSelectPin].size ? STATUS_OK : STATUS_TIMEOUT;

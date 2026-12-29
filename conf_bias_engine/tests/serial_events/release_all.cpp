@@ -11,9 +11,15 @@ TestSerial Serial;
 MFRC522::Uid MFRC522::tags[20];
 static unsigned long clockMs = 0;
 static byte pins[20];
+static int pressedPin = -1;
 
 unsigned long millis() { return clockMs; }
 void digitalWrite(byte pin, byte level) { pins[pin] = level; }
+int digitalRead(byte pin)
+{
+  assert(pin != A4); // The unused input must not be polled in place of a button.
+  return pin == pressedPin ? LOW : HIGH;
+}
 
 static void runFor(unsigned long durationMs)
 {
@@ -45,7 +51,18 @@ int main(int argc, char *argv[])
   assert(argc == 2);
   setup();
 
-  if (strcmp(argv[1], "empty") == 0)
+  if (strcmp(argv[1], "buttons") == 0)
+  {
+    // Include unused A4 between the four answers and the reset button.
+    for (int pin = A0; pin <= A5; ++pin)
+    {
+      pressedPin = pin;
+      runFor(BTN_DEBOUNCE_MS + 1);
+      pressedPin = -1;
+      runFor(BTN_DEBOUNCE_MS + 1);
+    }
+  }
+  else if (strcmp(argv[1], "empty") == 0)
   {
     releaseAll();
     runFor(10);
